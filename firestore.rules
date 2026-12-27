@@ -1,0 +1,138 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Database: oakhaven-realms-db (Cloud Firestore Enterprise)
+//
+// Collection: /characters/{uid}
+// Document ID: Firebase Auth UID of the owning player
+// Written exclusively by the authoritative game server via Admin SDK.
+// Fields:
+//   - ownerId: string (required, maxLength 128) - Firebase Auth UID of the character owner
+//   - name: string (required, maxLength 32) - Character display name
+//   - zoneId: string (required, maxLength 64) - Current zone identifier
+//   - silver: number (required) - Silver coin balance
+//   - equipment: map (optional) - Equipped gear slots map
+//   - cosmetics: map (optional) - Appearance override slots map
+//   - inventory: list (optional) - Carried inventory stacks
+//   - banks: map (optional) - Location-keyed city banks map
+//   - skills: map (optional) - Gathering, crafting, and combat skill XP map
+//   - updatedAt: number (required) - Last save timestamp in epoch milliseconds
+//
+// Collection: /adventurerNotes/{noteId}
+// Document ID: Auto-generated note ID
+// Flat collection of player expedition journal entries & public Oakhaven Tavern Board notices (no PII).
+// Fields:
+//   - ownerId: string (required, immutable, 1..128 chars) - Firebase Auth UID of the author
+//   - authorName: string (required, 1..40 chars) - In-game author display name
+//   - title: string (required, 1..80 chars) - Short journal or notice title
+//   - body: string (required, 1..400 chars) - Journal entry or tavern notice text
+//   - zoneId: string (required, 1..64 chars) - Zone where the note was written
+//   - isPublic: bool (required) - Whether pinned publicly on the Oakhaven Tavern Board
+//   - createdAt: number (required, immutable, > 0) - Creation timestamp in epoch milliseconds
+//   - updatedAt: number (required, >= createdAt; == createdAt on create) - Last update timestamp in epoch milliseconds
+//
+// ===============================================================
+// Access Matrix
+// ===============================================================
+//
+// /characters/{uid}
+//   - get: authenticated owner only (isOwner(uid))
+//   - list: denied (false)
+//   - create, update, delete: denied for clients (false; server-authoritative via firebase-admin)
+//
+// /adventurerNotes/{noteId}
+//   - get, list: authenticated owner (resource.data.ownerId == request.auth.uid)
+//                OR any authenticated user when resource.data.isPublic == true
+//   - create: authenticated user creating own note (ownerId == request.auth.uid,
+//             createdAt == updatedAt, valid schema & bounds)
+//   - update: authenticated owner only (resource.data.ownerId == request.auth.uid,
+//             valid schema & bounds, immutable ownerId & createdAt;
+//             mutable fields: authorName, title, body, zoneId, isPublic, updatedAt)
+//   - delete: authenticated owner only (resource.data.ownerId == request.auth.uid)
+//
+// All other paths (/{document=**}):
+//   - read, write: denied (false)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidAdventurerNote(data) {
+      return data.keys().hasAll([
+          'ownerId', 'authorName', 'title', 'body',
+          'zoneId', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'authorName', 'title', 'body',
+          'zoneId', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 40
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 80
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 400
+        && data.zoneId is string && data.zoneId.size() > 0 && data.zoneId.size() <= 64
+        && data.isPublic is bool
+        && data.createdAt is number && data.createdAt > 0
+        && data.updatedAt is number && data.updatedAt >= data.createdAt;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Server-authoritative player character saves: owner-only single-doc read, no client writes.
+    match /characters/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Player expedition journal entries & public Oakhaven Tavern Board notices.
+    match /adventurerNotes/{noteId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || resource.data.isPublic == true);
+
+      allow create: if isAuthenticated()
+        && isValidAdventurerNote(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.resource.data.updatedAt;
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidAdventurerNote(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Default deny on all unmatched paths and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

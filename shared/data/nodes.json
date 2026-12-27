@@ -1,0 +1,105 @@
+[
+  {
+    "id": "birch_tree",
+    "name": "Silver Birch Tree",
+    "skill": "woodcutting",
+    "toolType": "woodcutting",
+    "levelReq": 1,
+    "maxCharges": 4,
+    "gatherDurationMs": 2200,
+    "respawnMs": 14000,
+    "xp": 28,
+    "animation": "chop",
+    "modelId": "node_birch",
+    "color": "#5ca358",
+    "loot": [
+      { "itemId": "rough_log", "min": 1, "max": 2, "chance": 1.0 }
+    ]
+  },
+  {
+    "id": "ancient_oak",
+    "name": "Ancient Frontier Oak",
+    "skill": "woodcutting",
+    "toolType": "woodcutting",
+    "levelReq": 2,
+    "maxCharges": 5,
+    "gatherDurationMs": 2800,
+    "respawnMs": 20000,
+    "xp": 55,
+    "animation": "chop",
+    "modelId": "node_oak",
+    "color": "#3d7a47",
+    "loot": [
+      { "itemId": "oak_heartwood", "min": 1, "max": 2, "chance": 1.0 },
+      { "itemId": "rough_log", "min": 1, "max": 1, "chance": 0.5 }
+    ]
+  },
+  {
+    "id": "copper_vein",
+    "name": "Copper Outcrop",
+    "skill": "mining",
+    "toolType": "mining",
+    "levelReq": 1,
+    "maxCharges": 4,
+    "gatherDurationMs": 2400,
+    "respawnMs": 15000,
+    "xp": 32,
+    "animation": "mine",
+    "modelId": "node_copper",
+    "color": "#c97942",
+    "loot": [
+      { "itemId": "copper_ore", "min": 1, "max": 2, "chance": 1.0 }
+    ]
+  },
+  {
+    "id": "sunsteel_vein",
+    "name": "Sunsteel Crystal Vein",
+    "skill": "mining",
+    "toolType": "mining",
+    "levelReq": 2,
+    "maxCharges": 4,
+    "gatherDurationMs": 3100,
+    "respawnMs": 24000,
+    "xp": 68,
+    "animation": "mine",
+    "modelId": "node_sunsteel",
+    "color": "#f0b23e",
+    "loot": [
+      { "itemId": "sunsteel_ore", "min": 1, "max": 2, "chance": 1.0 }
+    ]
+  },
+  {
+    "id": "trout_pool",
+    "name": "Rippling Trout Pool",
+    "skill": "fishing",
+    "toolType": "fishing",
+    "levelReq": 1,
+    "maxCharges": 5,
+    "gatherDurationMs": 2300,
+    "respawnMs": 14000,
+    "xp": 30,
+    "animation": "fish",
+    "modelId": "node_fish_pool",
+    "color": "#3d94c4",
+    "loot": [
+      { "itemId": "river_trout", "min": 1, "max": 2, "chance": 1.0 }
+    ]
+  },
+  {
+    "id": "golden_shoal",
+    "name": "Sunscale Carp Shoal",
+    "skill": "fishing",
+    "toolType": "fishing",
+    "levelReq": 2,
+    "maxCharges": 4,
+    "gatherDurationMs": 2900,
+    "respawnMs": 20000,
+    "xp": 62,
+    "animation": "fish",
+    "modelId": "node_golden_pool",
+    "color": "#4cb5d6",
+    "loot": [
+      { "itemId": "golden_carp", "min": 1, "max": 2, "chance": 1.0 }
+    ]
+  }
+]

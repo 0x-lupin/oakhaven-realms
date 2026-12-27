@@ -1,0 +1,151 @@
+[
+  {
+    "id": "banker_isolde",
+    "name": "Vaultkeeper Isolde",
+    "role": "banker",
+    "title": "Oakhaven City Bank & Note Exchange",
+    "interactRange": 4.2,
+    "modelId": "npc_banker",
+    "color": "#d6a849",
+    "dialogue": "Your vault here is stored physically in Oakhaven. Convert heavy goods into weightless Bank Notes for bulk trading!"
+  },
+  {
+    "id": "outpost_banker_renn",
+    "name": "Vaultwarden Renn",
+    "role": "banker",
+    "title": "Frontier Outpost Vault",
+    "interactRange": 4.2,
+    "modelId": "npc_banker",
+    "color": "#7ba382",
+    "dialogue": "Items stored in Whispering Wilds stay in this Outpost Vault until you haul them back on an Ox!"
+  },
+  {
+    "id": "blacksmith_torin",
+    "name": "Master Smith Torin",
+    "role": "crafter",
+    "stationType": "forge",
+    "title": "Royal Anvil & Smeltery",
+    "interactRange": 4.5,
+    "modelId": "npc_blacksmith",
+    "color": "#d96b38",
+    "dialogue": "Oakhaven's furnaces run hot! Craft here to enjoy the city's Resource Return Rate on ingots and blades."
+  },
+  {
+    "id": "artisan_mira",
+    "name": "Artisan Mira",
+    "role": "crafter",
+    "stationType": "workbench",
+    "title": "Carpentry & Tannery Bench",
+    "interactRange": 4.5,
+    "modelId": "npc_artisan",
+    "color": "#8cb863",
+    "dialogue": "Bring birch logs, oak heartwood, or beast hides to craft bows, staffs, and hauling packs."
+  },
+  {
+    "id": "chef_bram",
+    "name": "Hearthchef Bram",
+    "role": "crafter",
+    "stationType": "campfire",
+    "title": "Riverside Cooking Hearth",
+    "interactRange": 4.5,
+    "modelId": "npc_chef",
+    "color": "#e89a48",
+    "dialogue": "Fresh trout or sunscale carp from the river? Toss them on the hearth for combat rations!"
+  },
+  {
+    "id": "merchant_varek",
+    "name": "Guildmaster Varek",
+    "role": "merchant",
+    "title": "Oakhaven Grand Market",
+    "interactRange": 4.2,
+    "buyMultiplier": 1.0,
+    "sellMultiplier": 0.78,
+    "regionalBonusItems": {
+      "sunsteel_ore": 1.45,
+      "oak_heartwood": 1.4,
+      "golden_carp": 1.4,
+      "citadel_relic": 1.35
+    },
+    "stock": [
+      "novice_sword",
+      "iron_shield",
+      "purge_tome",
+      "ember_staff",
+      "whisper_bow",
+      "verdant_staff",
+      "soldier_helm",
+      "soldier_armor",
+      "soldier_boots",
+      "scholar_cowl",
+      "scholar_robe",
+      "stalker_jacket",
+      "royal_cape",
+      "traveler_bag",
+      "transport_ox",
+      "swift_steed",
+      "bronze_axe",
+      "bronze_pickaxe",
+      "bamboo_rod",
+      "grilled_trout",
+      "gilded_paladin_skin",
+      "forest_druid_skin"
+    ],
+    "modelId": "npc_merchant",
+    "color": "#c9963b",
+    "dialogue": "Equip different weapons and armor to reshape your class on the fly! We pay +40% premium for frontier resources hauled here."
+  },
+  {
+    "id": "caravan_master_hale",
+    "name": "Caravan Broker Hale",
+    "role": "caravan_origin",
+    "title": "Royal Hauling Contracts",
+    "interactRange": 4.2,
+    "contracts": [
+      {
+        "id": "contract_wilds_supply",
+        "name": "Outpost Frontier Resupply",
+        "cargoItemId": "caravan_crate",
+        "cargoQty": 1,
+        "destZoneId": "whispering_wilds",
+        "destNpcId": "outpost_quartermaster",
+        "depositSilver": 25,
+        "rewardSilver": 195,
+        "rewardXp": 95,
+        "description": "Haul 1 Sealed Royal Supply Crate (65 kg) from Oakhaven to Quartermaster Senna in Whispering Wilds. Tip: Mount your Sturdy Transport Ox!"
+      }
+    ],
+    "modelId": "npc_caravan",
+    "color": "#b07d48",
+    "dialogue": "Got a Sturdy Transport Ox? Sign a caravan manifest and haul heavy supply crates to the Frontier Outpost for rich Silver!"
+  },
+  {
+    "id": "outpost_quartermaster",
+    "name": "Quartermaster Senna",
+    "role": "caravan_dest",
+    "title": "Frontier Caravan Receiver & Market",
+    "interactRange": 4.2,
+    "buyMultiplier": 1.1,
+    "sellMultiplier": 0.55,
+    "stock": [
+      "grilled_trout",
+      "bronze_axe",
+      "bronze_pickaxe",
+      "bamboo_rod",
+      "traveler_bag"
+    ],
+    "modelId": "npc_quartermaster",
+    "color": "#6f9c76",
+    "dialogue": "Deliver Oakhaven Caravan Crates right here for full Silver payout! Note: raw frontier ore sells cheaper here than back in Oakhaven."
+  },
+  {
+    "id": "arena_master_kael",
+    "name": "Warmaster Kael",
+    "role": "portal_master",
+    "title": "Expedition & Arena Gatekeeper",
+    "interactRange": 4.5,
+    "destinations": ["whispering_wilds", "crimson_arena", "obsidian_citadel"],
+    "modelId": "npc_arenamaster",
+    "color": "#c9493b",
+    "dialogue": "Step into Whispering Wilds to gather and haul, Crimson Arena for IP-capped PvP (cosmetics & mounts disabled), or Obsidian Citadel for raid bosses!"
+  }
+]

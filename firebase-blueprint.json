@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "Character": {
+      "title": "Character",
+      "description": "Server-authoritative sandbox MMORPG character state persisted by UID (equipment, cosmetics, inventory, silver, location-keyed city banks, skills XP, and zone location).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the character owner",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Character display name",
+          "maxLength": 32
+        },
+        "zoneId": {
+          "type": "string",
+          "description": "Current zone identifier",
+          "maxLength": 64
+        },
+        "silver": {
+          "type": "number",
+          "description": "Silver coin balance"
+        },
+        "equipment": {
+          "type": "object",
+          "description": "Equipped gear slots map"
+        },
+        "cosmetics": {
+          "type": "object",
+          "description": "Appearance override slots map"
+        },
+        "inventory": {
+          "type": "array",
+          "description": "Carried inventory stacks"
+        },
+        "banks": {
+          "type": "object",
+          "description": "Location-keyed city banks map"
+        },
+        "skills": {
+          "type": "object",
+          "description": "Gathering, crafting, and combat skill XP map"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last save timestamp in epoch milliseconds"
+        }
+      },
+      "required": ["ownerId", "name", "zoneId", "silver", "updatedAt"]
+    },
+    "AdventurerNote": {
+      "title": "AdventurerNote",
+      "description": "Player expedition journal entry or public Oakhaven Tavern board notice.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the author",
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "description": "In-game author display name",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "description": "Short journal or notice title",
+          "maxLength": 80
+        },
+        "body": {
+          "type": "string",
+          "description": "Journal entry or tavern notice text",
+          "maxLength": 400
+        },
+        "zoneId": {
+          "type": "string",
+          "description": "Zone where the note was written",
+          "maxLength": 64
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the note is pinned publicly on the Oakhaven Tavern Board"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Creation timestamp in epoch milliseconds"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Last update timestamp in epoch milliseconds"
+        }
+      },
+      "required": ["ownerId", "authorName", "title", "body", "zoneId", "isPublic", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/characters/{uid}": {
+      "schema": "Character",
+      "description": "Server-authoritative player character saves readable only by the owning authenticated player; written exclusively by the authoritative game server."
+    },
+    "/adventurerNotes/{noteId}": {
+      "schema": "AdventurerNote",
+      "description": "Flat collection of player expedition notes and public Oakhaven Tavern Board notices owned by ownerId."
+    }
+  }
+}

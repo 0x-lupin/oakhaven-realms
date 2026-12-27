@@ -1,0 +1,16 @@
+{
+  "name": "sandbox-mmo",
+  "version": "1.0.0",
+  "description": "Data-driven classless low-poly Three.js sandbox MMORPG with zero-dependency authoritative Node.js server",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/integration.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0"
+  }
+}

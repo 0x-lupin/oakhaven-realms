@@ -1,0 +1,366 @@
+[
+  {
+    "id": "unarmed_jab",
+    "name": "Quick Jab",
+    "hotkeyHint": "Q",
+    "icon": "👊",
+    "color": "#c9b38c",
+    "delivery": "melee_arc",
+    "cooldownMs": 1100,
+    "energyCost": 0,
+    "range": 2.6,
+    "arcAngleDeg": 110,
+    "description": "A swift unarmed strike against foes right in front of you.",
+    "effects": [
+      { "type": "damage", "power": 12, "damageScale": 0.9 }
+    ]
+  },
+  {
+    "id": "cleave_strike",
+    "name": "Cleave Strike",
+    "hotkeyHint": "Q",
+    "icon": "⚔️",
+    "color": "#e09f45",
+    "delivery": "melee_arc",
+    "cooldownMs": 1350,
+    "energyCost": 4,
+    "range": 3.1,
+    "arcAngleDeg": 135,
+    "description": "Sweeps your blade in a 135° arc, striking enemies in melee range.",
+    "effects": [
+      { "type": "damage", "power": 22, "damageScale": 1.15 }
+    ]
+  },
+  {
+    "id": "heroic_lunge",
+    "name": "Heroic Lunge",
+    "hotkeyHint": "W",
+    "icon": "🗡️",
+    "color": "#f0b95b",
+    "delivery": "homing",
+    "cooldownMs": 5000,
+    "energyCost": 10,
+    "range": 8.0,
+    "dashToTarget": true,
+    "description": "Dashes to the target with a decisive thrust and grants Battle Haste.",
+    "effects": [
+      { "type": "damage", "power": 30, "damageScale": 1.25 },
+      { "type": "status", "statusId": "battle_haste", "kind": "haste", "target": "self", "speedMult": 1.25, "durationMs": 3200, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "shield_bash",
+    "name": "Shield Bash",
+    "hotkeyHint": "E",
+    "icon": "🛡️",
+    "color": "#6fa6d6",
+    "delivery": "melee_arc",
+    "cooldownMs": 8000,
+    "energyCost": 12,
+    "range": 2.9,
+    "arcAngleDeg": 110,
+    "description": "Slams enemies with your shield, dealing damage and stunning them for 1.5s.",
+    "effects": [
+      { "type": "damage", "power": 24, "damageScale": 1.0 },
+      { "type": "status", "statusId": "stunned", "kind": "stun", "durationMs": 1500, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "arcane_purge",
+    "name": "Arcane Purge",
+    "hotkeyHint": "E",
+    "icon": "✨",
+    "color": "#58c4c7",
+    "delivery": "homing",
+    "cooldownMs": 9500,
+    "energyCost": 15,
+    "range": 12.0,
+    "description": "Fires a dispelling bolt that damages the target and purges all active buffs.",
+    "effects": [
+      { "type": "damage", "power": 20, "damageScale": 1.0 },
+      { "type": "purge" }
+    ]
+  },
+  {
+    "id": "firebolt",
+    "name": "Firebolt",
+    "hotkeyHint": "Q",
+    "icon": "🔥",
+    "color": "#ef6b3a",
+    "delivery": "homing",
+    "cooldownMs": 1450,
+    "energyCost": 6,
+    "range": 13.5,
+    "description": "Hurls a searing bolt of flame at your target.",
+    "effects": [
+      { "type": "damage", "power": 26, "damageScale": 1.15 }
+    ]
+  },
+  {
+    "id": "magma_orb",
+    "name": "Magma Orb",
+    "hotkeyHint": "W",
+    "icon": "☄️",
+    "color": "#ff8533",
+    "delivery": "skillshot",
+    "cooldownMs": 4500,
+    "energyCost": 12,
+    "range": 16.5,
+    "projectileSpeed": 14.5,
+    "projectileRadius": 0.9,
+    "description": "Launches a server-simulated magma projectile along your aim vector, igniting the first foe hit.",
+    "effects": [
+      { "type": "damage", "power": 38, "damageScale": 1.3 },
+      { "type": "status", "statusId": "ignite_burn", "kind": "dot", "tickDamage": 9, "tickIntervalMs": 1000, "durationMs": 4000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "flame_pillar",
+    "name": "Flame Pillar",
+    "hotkeyHint": "E",
+    "icon": "🌋",
+    "color": "#ff5722",
+    "delivery": "ground_aoe",
+    "cooldownMs": 8500,
+    "energyCost": 18,
+    "range": 15.0,
+    "aoeRadius": 3.5,
+    "castDelayMs": 900,
+    "description": "Telegraphs a 3.5m fiery rune at the target area that erupts after 0.9s and applies Burn.",
+    "effects": [
+      { "type": "damage", "power": 48, "damageScale": 1.4 },
+      { "type": "status", "statusId": "pillar_burn", "kind": "dot", "tickDamage": 10, "tickIntervalMs": 1000, "durationMs": 3000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "piercing_arrow",
+    "name": "Piercing Arrow",
+    "hotkeyHint": "Q",
+    "icon": "🏹",
+    "color": "#93c763",
+    "delivery": "skillshot",
+    "cooldownMs": 1300,
+    "energyCost": 5,
+    "range": 18.0,
+    "projectileSpeed": 21.0,
+    "projectileRadius": 0.65,
+    "description": "Fires a high-velocity arrow skillshot toward your cursor or selected target.",
+    "effects": [
+      { "type": "damage", "power": 27, "damageScale": 1.2 }
+    ]
+  },
+  {
+    "id": "frost_volley",
+    "name": "Frost Volley",
+    "hotkeyHint": "W",
+    "icon": "❄️",
+    "color": "#6cc4e8",
+    "delivery": "ground_aoe",
+    "cooldownMs": 7200,
+    "energyCost": 14,
+    "range": 16.0,
+    "aoeRadius": 3.8,
+    "castDelayMs": 700,
+    "description": "Rains chilled arrows over a 3.8m zone, damaging and slowing enemies by 35%.",
+    "effects": [
+      { "type": "damage", "power": 34, "damageScale": 1.15 },
+      { "type": "status", "statusId": "chilled_slow", "kind": "slow", "speedMult": 0.65, "durationMs": 3500, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "windstep",
+    "name": "Windstep",
+    "hotkeyHint": "E",
+    "icon": "🍃",
+    "color": "#7dd491",
+    "delivery": "self_buff",
+    "cooldownMs": 10000,
+    "energyCost": 12,
+    "range": 0,
+    "description": "Channels gale winds to boost movement speed by 40% for 4.5s.",
+    "effects": [
+      { "type": "status", "statusId": "windstep_haste", "kind": "haste", "target": "self", "speedMult": 1.4, "durationMs": 4500, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "briar_bolt",
+    "name": "Briar Bolt",
+    "hotkeyHint": "Q",
+    "icon": "🌿",
+    "color": "#5ec47a",
+    "delivery": "homing",
+    "cooldownMs": 1500,
+    "energyCost": 6,
+    "range": 13.0,
+    "description": "Launches thorned nature magic that poisons the enemy over 4 seconds.",
+    "effects": [
+      { "type": "damage", "power": 19, "damageScale": 1.0 },
+      { "type": "status", "statusId": "briar_poison", "kind": "dot", "tickDamage": 7, "tickIntervalMs": 1000, "durationMs": 4000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "rejuvenation",
+    "name": "Rejuvenation",
+    "hotkeyHint": "W",
+    "icon": "💚",
+    "color": "#4ad988",
+    "delivery": "self_buff",
+    "cooldownMs": 5500,
+    "energyCost": 14,
+    "range": 0,
+    "description": "Mends wounds instantly and applies soothing Heal-over-Time.",
+    "effects": [
+      { "type": "heal", "power": 36 },
+      { "type": "status", "statusId": "rejuv_hot", "kind": "hot", "target": "self", "tickHeal": 12, "tickIntervalMs": 1000, "durationMs": 4000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "sundering_cleave",
+    "name": "Sundering Cleave",
+    "hotkeyHint": "Q",
+    "icon": "⚔️",
+    "color": "#f4a63a",
+    "delivery": "melee_arc",
+    "cooldownMs": 1500,
+    "energyCost": 6,
+    "range": 3.6,
+    "arcAngleDeg": 150,
+    "description": "Wide two-handed greatsword sweep dealing heavy physical damage.",
+    "effects": [
+      { "type": "damage", "power": 32, "damageScale": 1.3 }
+    ]
+  },
+  {
+    "id": "shockwave_blade",
+    "name": "Shockwave Blade",
+    "hotkeyHint": "W",
+    "icon": "🌙",
+    "color": "#f7c252",
+    "delivery": "skillshot",
+    "cooldownMs": 5200,
+    "energyCost": 12,
+    "range": 14.0,
+    "projectileSpeed": 16.0,
+    "projectileRadius": 1.0,
+    "description": "Projects a razor crescent along the ground that slices enemies.",
+    "effects": [
+      { "type": "damage", "power": 42, "damageScale": 1.3 }
+    ]
+  },
+  {
+    "id": "earthshatter",
+    "name": "Earthshatter",
+    "hotkeyHint": "E",
+    "icon": "💥",
+    "color": "#e37b2e",
+    "delivery": "ground_aoe",
+    "cooldownMs": 9500,
+    "energyCost": 18,
+    "range": 9.0,
+    "aoeRadius": 3.4,
+    "castDelayMs": 800,
+    "description": "Crushes the ground in a 3.4m radius, dealing heavy damage and stunning foes.",
+    "effects": [
+      { "type": "damage", "power": 54, "damageScale": 1.45 },
+      { "type": "status", "statusId": "shatter_stun", "kind": "stun", "durationMs": 1300, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "iron_bulwark",
+    "name": "Iron Bulwark",
+    "hotkeyHint": "R",
+    "icon": "🛡️",
+    "color": "#94b0c9",
+    "delivery": "self_buff",
+    "cooldownMs": 14000,
+    "energyCost": 14,
+    "range": 0,
+    "description": "Fortifies your plate armor, adding +65 Armor for 6 seconds.",
+    "effects": [
+      { "type": "status", "statusId": "bulwark_armor", "kind": "shield_buff", "target": "self", "armorBonus": 65, "durationMs": 6000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "frost_nova",
+    "name": "Frost Nova",
+    "hotkeyHint": "R",
+    "icon": "💠",
+    "color": "#74d0f0",
+    "delivery": "ground_aoe",
+    "selfCentered": true,
+    "cooldownMs": 12000,
+    "energyCost": 15,
+    "range": 0,
+    "aoeRadius": 3.8,
+    "castDelayMs": 350,
+    "description": "Detonates a freezing pulse around yourself, damaging and slowing nearby enemies.",
+    "effects": [
+      { "type": "damage", "power": 32, "damageScale": 1.1 },
+      { "type": "status", "statusId": "nova_slow", "kind": "slow", "speedMult": 0.55, "durationMs": 3000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "bloodlust_aura",
+    "name": "Bloodlust Aura",
+    "hotkeyHint": "R",
+    "icon": "🩸",
+    "color": "#d9534f",
+    "delivery": "self_buff",
+    "cooldownMs": 13000,
+    "energyCost": 14,
+    "range": 0,
+    "description": "Surges with primal vigor, regenerating health and boosting movement speed.",
+    "effects": [
+      { "type": "status", "statusId": "bloodlust_hot", "kind": "hot", "target": "self", "tickHeal": 11, "tickIntervalMs": 1000, "durationMs": 5000, "isPurgeable": true, "isCleanseable": false },
+      { "type": "status", "statusId": "bloodlust_haste", "kind": "haste", "target": "self", "speedMult": 1.2, "durationMs": 5000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "stone_resolve",
+    "name": "Stone Resolve",
+    "hotkeyHint": "D",
+    "icon": "🔆",
+    "color": "#e8c872",
+    "delivery": "cleanse_aoe",
+    "cooldownMs": 15000,
+    "energyCost": 12,
+    "range": 0,
+    "aoeRadius": 4.5,
+    "description": "Cleanses all negative DoTs, slows, and stuns from yourself and nearby party allies.",
+    "effects": [
+      { "type": "cleanse" },
+      { "type": "heal", "power": 28 }
+    ]
+  },
+  {
+    "id": "mana_surge",
+    "name": "Focus Surge",
+    "hotkeyHint": "D",
+    "icon": "🔮",
+    "color": "#5ab4e6",
+    "delivery": "self_buff",
+    "cooldownMs": 14000,
+    "energyCost": 0,
+    "range": 0,
+    "description": "Restores 45 Energy and 20 Health instantly.",
+    "effects": [
+      { "type": "energy", "power": 45 },
+      { "type": "heal", "power": 20 }
+    ]
+  },
+  {
+    "id": "vanguard_sprint",
+    "name": "Vanguard Sprint",
+    "hotkeyHint": "F",
+    "icon": "👢",
+    "color": "#e3b359",
+    "delivery": "self_buff",
+    "cooldownMs": 11000,
+    "energyCost": 8,
+    "range": 0,
+    "description": "Bursts forward with +45% movement speed for 4 seconds.",
+    "effects": [
+      { "type": "status", "statusId": "sprint_haste", "kind": "haste", "target": "self", "speedMult": 1.45, "durationMs": 4000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  }
+]

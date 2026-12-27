@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Oakhaven Realms — Classless Low-Poly Sandbox MMORPG</title>
+    <meta
+      name="description"
+      content="Multiplayer classless low-poly Three.js sandbox RPG featuring dynamic equipment loadouts, gathering, crafting RRR, location-keyed banks, ox hauling, PvP arena, and raid bosses."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./assets/vendor/three/three.module.min.js",
+          "three/addons/": "./assets/vendor/three/addons/",
+          "shared/": "./shared/",
+          "firebase-sdk": "./assets/vendor/firebase/firebase-bundle.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <main id="viewport-root">
+      <canvas id="game-canvas" aria-label="3D Sandbox RPG World"></canvas>
+      <div id="world-labels" aria-hidden="true"></div>
+      <div id="first-person-reticle" hidden aria-hidden="true">+</div>
+
+      <!-- Top Compact Persistent HUD (< 10% viewport height) -->
+      <header id="hud-top-bar">
+        <!-- Left: Character Vitals, IP, Silver & Encumbrance -->
+        <section id="vitals-card" aria-label="Character Vitals">
+          <div class="vitals-header">
+            <h1 id="hud-player-name" class="realm-player-title">Wayfarer</h1>
+            <span id="hud-ip-badge" class="badge badge-gold" title="Effective Item Power">700 IP</span>
+            <span id="hud-silver-badge" class="badge badge-coin" title="Silver Coins">280 Ag</span>
+          </div>
+          <div class="bars-grid">
+            <div class="meter meter-hp" title="Health">
+              <div id="hud-hp-fill" class="meter-fill" style="width: 100%"></div>
+              <span id="hud-hp-text" class="meter-label">250 / 250</span>
+            </div>
+            <div class="meter meter-energy" title="Energy">
+              <div id="hud-energy-fill" class="meter-fill" style="width: 100%"></div>
+              <span id="hud-energy-text" class="meter-label">100 / 100</span>
+            </div>
+          </div>
+          <div class="vitals-meta">
+            <span id="hud-weight-pill" class="meta-pill">Weight: 18.0 / 85 kg</span>
+            <span id="hud-mount-pill" class="meta-pill" hidden>Ox Mounted (+180 kg)</span>
+            <div id="hud-status-list" class="status-strip"></div>
+          </div>
+        </section>
+
+        <!-- Center: Active Target Frame & Gathering Progress -->
+        <section id="hud-center-stack" aria-live="polite">
+          <div id="target-frame" class="target-card" hidden>
+            <div class="target-top">
+              <strong id="target-name">Target</strong>
+              <span id="target-meta" class="target-sub">Lv.1</span>
+              <button type="button" id="btn-target-clear" class="icon-close-btn" aria-label="Clear target">✕</button>
+            </div>
+            <div class="meter meter-target">
+              <div id="target-hp-fill" class="meter-fill" style="width: 100%"></div>
+              <span id="target-hp-text" class="meter-label">100 / 100</span>
+            </div>
+            <div id="target-player-actions" class="target-actions" hidden>
+              <button type="button" id="btn-target-trade" class="btn-chip">Trade</button>
+              <button type="button" id="btn-target-invite" class="btn-chip">Invite Party</button>
+            </div>
+          </div>
+
+          <div id="gather-castbar" class="castbar-card" hidden>
+            <span id="gather-castbar-label">Harvesting...</span>
+            <div class="castbar-track">
+              <div id="gather-castbar-fill" class="castbar-fill"></div>
+            </div>
+          </div>
+
+          <div id="caravan-banner" class="caravan-pill" hidden>
+            <span id="caravan-banner-text">Active Caravan Contract: Deliver Supply Crate to Whispering Wilds Outpost</span>
+          </div>
+        </section>
+
+        <!-- Right: Zone Rules & World Quick Actions -->
+        <section id="zone-card" aria-label="Current Zone Rules">
+          <div class="zone-top-row">
+            <div>
+              <div id="hud-zone-name" class="zone-title">Oakhaven Haven</div>
+              <div id="hud-zone-sub" class="zone-subtitle">Safe Hub • 18% Crafting RRR</div>
+            </div>
+            <span id="hud-pvp-badge" class="badge badge-safe">SAFE</span>
+          </div>
+          <div class="zone-toolbar">
+            <button type="button" id="btn-open-travel" class="btn-hud" title="Travel between Zones (M)">
+              Realm Map <kbd>M</kbd>
+            </button>
+            <button type="button" id="btn-open-party" class="btn-hud" title="Party & Raid Difficulty">
+              Party / Raid
+            </button>
+            <button type="button" id="btn-toggle-siege" class="btn-hud btn-hud-warn" title="Simulate Dynamic Runtime ZoneRule City Siege Event">
+              Siege Event
+            </button>
+            <span id="hud-ping" class="ping-readout" title="Network Latency">12 ms</span>
+          </div>
+          <div class="auth-toolbar">
+            <span id="hud-auth-pill" class="auth-pill" hidden>Signed in</span>
+            <button type="button" id="btn-open-journal" class="btn-hud" title="Adventurer Journal & Tavern Board">
+              Journal
+            </button>
+            <button type="button" id="btn-save-character" class="btn-hud btn-hud-accent" title="Save your character progress">
+              Save Progress
+            </button>
+            <button type="button" id="btn-google-signin" class="btn-hud" title="Sign in with Google to save across devices">
+              Sign in with Google
+            </button>
+            <button type="button" id="btn-signout" class="btn-hud" hidden title="Sign out">
+              Sign Out
+            </button>
+          </div>
+          <div id="auth-popup-fallback" hidden>
+            <a id="auth-fallback-anchor" class="auth-fallback-link" href="#" target="_blank" rel="noopener noreferrer">
+              Open in Browser to Sign In
+            </a>
+          </div>
+        </section>
+      </header>
+
+      <!-- Contextual Proximity NPC Prompt -->
+      <div id="nearby-prompt" class="nearby-banner" hidden>
+        <span id="nearby-prompt-text">Near Master Smith Torin</span>
+        <button type="button" id="btn-nearby-open" class="btn-primary-sm">Open Station <kbd>Space</kbd></button>
+      </div>
+
+      <!-- Toast Notifications -->
+      <div id="toast-stack" class="toast-container" role="status" aria-live="polite"></div>
+
+      <!-- Mobile/Tablet Multi-Touch Virtual Thumbstick -->
+      <div id="mobile-joystick" class="joystick-pad" aria-label="Virtual movement joystick">
+        <div id="mobile-joystick-knob" class="joystick-knob"></div>
+      </div>
+
+      <!-- Bottom-Left Compact Realm Chat & Combat Log -->
+      <aside id="chat-dock" aria-label="Realm Chat">
+        <div class="chat-header">
+          <span>Realm Log</span>
+          <button type="button" id="btn-toggle-chat" class="chat-collapse-btn" aria-label="Collapse chat">–</button>
+        </div>
+        <div id="chat-messages" class="chat-feed"></div>
+        <form id="chat-form" class="chat-input-row" autocomplete="off">
+          <input
+            id="chat-input"
+            type="text"
+            maxlength="160"
+            placeholder="Say in zone... (Enter)"
+            aria-label="Chat message"
+          />
+          <button type="submit" id="btn-chat-send" class="btn-hud">Send</button>
+        </form>
+      </aside>
+
+      <!-- Bottom-Center Classless Skill Hotbar & Utility Controls -->
+      <footer id="hud-bottom-bar">
+        <div
+          id="skill-hotbar"
+          class="hotbar-toolbar"
+          role="toolbar"
+          focusgroup="toolbar wrap"
+          aria-label="Equipped Gear Skills and Actions"
+        >
+          <div id="hotbar-skill-slots" class="hotbar-group" role="group" aria-label="Weapon and Armor Skills"></div>
+          <span class="toolbar-sep" role="separator" aria-orientation="vertical"></span>
+          <div class="hotbar-group" role="group" aria-label="Character Actions">
+            <button
+              type="button"
+              id="btn-action-mount"
+              class="slot-btn utility-btn"
+              aria-pressed="false"
+              aria-label="Toggle Mount (Z)"
+              title="Mount / Dismount Ox or Steed (Z)"
+            >
+              <span class="slot-key">Z</span>
+              <span id="mount-btn-icon" class="slot-icon">🐂</span>
+              <span class="slot-caption">Mount</span>
+            </button>
+            <button
+              type="button"
+              id="btn-action-interact"
+              class="slot-btn utility-btn"
+              aria-label="Interact with nearest Node or NPC (Space)"
+              title="Harvest Node / Talk to NPC (Space)"
+            >
+              <span class="slot-key">SPC</span>
+              <span class="slot-icon">✋</span>
+              <span class="slot-caption">Act</span>
+            </button>
+            <button
+              type="button"
+              id="btn-open-gear"
+              class="slot-btn utility-btn"
+              aria-pressed="false"
+              aria-label="Inventory and Equipment (I)"
+              title="Bag, Classless Gear & Cosmetics (I)"
+            >
+              <span class="slot-key">I</span>
+              <span class="slot-icon">🎒</span>
+              <span class="slot-caption">Gear</span>
+            </button>
+            <button
+              type="button"
+              id="btn-open-skills"
+              class="slot-btn utility-btn"
+              aria-pressed="false"
+              aria-label="Skills and Crafting (K)"
+              title="Life Skills & Crafting Recipes (K)"
+            >
+              <span class="slot-key">K</span>
+              <span class="slot-icon">⚒️</span>
+              <span class="slot-caption">Skills</span>
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <!-- Non-Modal Side Drawer for Gear/Inventory, Skills, Crafting, NPC Stations, Travel & Party -->
+      <aside id="side-drawer" class="drawer-panel" hidden aria-labelledby="drawer-title">
+        <div class="drawer-header">
+          <div>
+            <h2 id="drawer-title" class="drawer-heading">Adventurer Pack</h2>
+            <p id="drawer-subtitle" class="drawer-sub">You Are What You Wear</p>
+          </div>
+          <button type="button" id="btn-drawer-close" class="icon-close-btn" aria-label="Close panel">✕</button>
+        </div>
+        <nav id="drawer-tabs" class="drawer-tab-bar" aria-label="Drawer Sections">
+          <button type="button" data-tab="gear" id="tab-btn-gear" class="tab-btn is-active">Gear &amp; Bag</button>
+          <button type="button" data-tab="skills" id="tab-btn-skills" class="tab-btn">Skills</button>
+          <button type="button" data-tab="craft" id="tab-btn-craft" class="tab-btn">Crafting</button>
+          <button type="button" data-tab="station" id="tab-btn-station" class="tab-btn" hidden>Station</button>
+          <button type="button" data-tab="travel" id="tab-btn-travel" class="tab-btn">Travel &amp; Party</button>
+          <button type="button" data-tab="journal" id="tab-btn-journal" class="tab-btn">Journal</button>
+        </nav>
+        <div id="drawer-body" class="drawer-content"></div>
+      </aside>
+
+      <!-- Native Modal <dialog> for Atomic Player-to-Player Trading -->
+      <dialog id="trade-dialog" closedby="any" aria-labelledby="trade-dialog-title">
+        <div class="dialog-head">
+          <h1 id="trade-dialog-title" class="dialog-heading">Player Trade</h1>
+          <form method="dialog">
+            <button value="cancel" id="btn-trade-close" class="icon-close-btn" aria-label="Cancel trade">✕</button>
+          </form>
+        </div>
+        <div id="trade-dialog-body" class="dialog-body"></div>
+      </dialog>
+
+      <!-- Fast Boot Splash (auto-hides once JSON registries & WebSocket initialize) -->
+      <div id="boot-overlay" class="boot-screen">
+        <div class="boot-card">
+          <div class="boot-crest">⚔️</div>
+          <div class="boot-title">Oakhaven Realms</div>
+          <p id="boot-status" class="boot-sub">Connecting to authoritative realm...</p>
+        </div>
+      </div>
+    </main>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

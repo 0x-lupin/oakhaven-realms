@@ -1,0 +1,154 @@
+[
+  {
+    "id": "smelt_copper_bar",
+    "name": "Smelt Bronze Ingot",
+    "skill": "crafting",
+    "levelReq": 1,
+    "stationType": "forge",
+    "xp": 30,
+    "ingredients": [
+      { "itemId": "copper_ore", "qty": 2 }
+    ],
+    "output": { "itemId": "copper_bar", "qty": 1 }
+  },
+  {
+    "id": "smelt_sunsteel_bar",
+    "name": "Smelt Sunsteel Bar",
+    "skill": "crafting",
+    "levelReq": 2,
+    "stationType": "forge",
+    "xp": 65,
+    "ingredients": [
+      { "itemId": "sunsteel_ore", "qty": 2 },
+      { "itemId": "copper_bar", "qty": 1 }
+    ],
+    "output": { "itemId": "sunsteel_bar", "qty": 1 }
+  },
+  {
+    "id": "forge_sunsteel_greatsword",
+    "name": "Forge Sunsteel Claymore",
+    "skill": "crafting",
+    "levelReq": 3,
+    "stationType": "forge",
+    "xp": 140,
+    "ingredients": [
+      { "itemId": "sunsteel_bar", "qty": 3 },
+      { "itemId": "birch_plank", "qty": 2 }
+    ],
+    "output": { "itemId": "sunsteel_greatsword", "qty": 1 }
+  },
+  {
+    "id": "forge_sunsteel_pickaxe",
+    "name": "Forge Sunsteel Master Pick",
+    "skill": "crafting",
+    "levelReq": 2,
+    "stationType": "forge",
+    "xp": 95,
+    "ingredients": [
+      { "itemId": "sunsteel_bar", "qty": 2 },
+      { "itemId": "birch_plank", "qty": 1 }
+    ],
+    "output": { "itemId": "sunsteel_pickaxe", "qty": 1 }
+  },
+  {
+    "id": "forge_soldier_armor",
+    "name": "Forge Vanguard Cuirass",
+    "skill": "crafting",
+    "levelReq": 1,
+    "stationType": "forge",
+    "xp": 75,
+    "ingredients": [
+      { "itemId": "copper_bar", "qty": 3 },
+      { "itemId": "cured_leather", "qty": 1 }
+    ],
+    "output": { "itemId": "soldier_armor", "qty": 1 }
+  },
+  {
+    "id": "plane_birch_plank",
+    "name": "Plane Timber Plank",
+    "skill": "crafting",
+    "levelReq": 1,
+    "stationType": "workbench",
+    "xp": 26,
+    "ingredients": [
+      { "itemId": "rough_log", "qty": 2 }
+    ],
+    "output": { "itemId": "birch_plank", "qty": 1 }
+  },
+  {
+    "id": "cure_leather",
+    "name": "Tan Outrider Leather",
+    "skill": "crafting",
+    "levelReq": 1,
+    "stationType": "workbench",
+    "xp": 30,
+    "ingredients": [
+      { "itemId": "raw_hide", "qty": 2 }
+    ],
+    "output": { "itemId": "cured_leather", "qty": 1 }
+  },
+  {
+    "id": "craft_whisper_bow",
+    "name": "Craft Whisperwood Longbow",
+    "skill": "crafting",
+    "levelReq": 1,
+    "stationType": "workbench",
+    "xp": 80,
+    "ingredients": [
+      { "itemId": "birch_plank", "qty": 3 },
+      { "itemId": "cured_leather", "qty": 1 }
+    ],
+    "output": { "itemId": "whisper_bow", "qty": 1 }
+  },
+  {
+    "id": "craft_ember_staff",
+    "name": "Craft Pyreheart Greatstaff",
+    "skill": "crafting",
+    "levelReq": 1,
+    "stationType": "workbench",
+    "xp": 85,
+    "ingredients": [
+      { "itemId": "birch_plank", "qty": 2 },
+      { "itemId": "copper_bar", "qty": 2 }
+    ],
+    "output": { "itemId": "ember_staff", "qty": 1 }
+  },
+  {
+    "id": "craft_merchant_satchel",
+    "name": "Stitch Grand Hauler Pack",
+    "skill": "crafting",
+    "levelReq": 2,
+    "stationType": "workbench",
+    "xp": 110,
+    "ingredients": [
+      { "itemId": "cured_leather", "qty": 3 },
+      { "itemId": "oak_heartwood", "qty": 2 }
+    ],
+    "output": { "itemId": "merchant_satchel", "qty": 1 }
+  },
+  {
+    "id": "cook_grilled_trout",
+    "name": "Grill Herb Trout",
+    "skill": "cooking",
+    "levelReq": 1,
+    "stationType": "campfire",
+    "xp": 28,
+    "ingredients": [
+      { "itemId": "river_trout", "qty": 1 }
+    ],
+    "output": { "itemId": "grilled_trout", "qty": 1 }
+  },
+  {
+    "id": "cook_golden_feast",
+    "name": "Simmer Sunscale Feast",
+    "skill": "cooking",
+    "levelReq": 2,
+    "stationType": "campfire",
+    "xp": 65,
+    "ingredients": [
+      { "itemId": "golden_carp", "qty": 1 },
+      { "itemId": "river_trout", "qty": 1 }
+    ],
+    "output": { "itemId": "golden_feast", "qty": 1 }
+  }
+]
