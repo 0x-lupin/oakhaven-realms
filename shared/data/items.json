@@ -491,6 +491,7 @@
     "id": "caravan_crate",
     "name": "Sealed Royal Supply Crate",
     "category": "cargo",
+    "tradeable": false,
     "stackable": true,
     "weight": 65.0,
     "value": 15,

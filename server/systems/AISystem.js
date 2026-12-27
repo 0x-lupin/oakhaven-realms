@@ -123,7 +123,10 @@ export class AISystem {
         // Raid Boss / Champion periodic telegraphed Ground AoE Slam!
         if (def.telegraphCooldownMs && now >= (mob.nextTelegraphAt || 0) && dist <= 13) {
           mob.nextTelegraphAt = now + def.telegraphCooldownMs;
-          const mult = mob.difficulty === 'heroic' ? 1.45 : 1.0;
+          const diffCfg =
+            this.registry.gameplay?.party?.difficulties?.[mob.difficulty || 'normal'] ||
+            this.registry.gameplay?.party?.difficulties?.normal;
+          const mult = diffCfg?.telegraphMultiplier ?? (mob.difficulty === 'heroic' ? 1.45 : 1.0);
           this.combatSystem.spawnTelegraph({
             ownerId: mid,
             zoneId: tf.zoneId,

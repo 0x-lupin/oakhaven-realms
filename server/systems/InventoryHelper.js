@@ -25,7 +25,9 @@ export function isStackableItem(registry, itemId) {
  * Add `qty` of `itemId` to an inventory array `[{ itemId, qty }]`.
  * Returns `{ ok: boolean, reason?: string }`.
  */
-export function addItemToContainer(slots, itemId, qty, registry, maxSlots = MAX_INVENTORY_SLOTS) {
+export function addItemToContainer(slots, itemId, qty, registry, maxSlots = undefined) {
+  const resolvedMaxSlots =
+    maxSlots ?? registry?.gameplay?.inventory?.maxSlots ?? MAX_INVENTORY_SLOTS;
   const amount = Math.floor(Number(qty) || 0);
   if (amount <= 0) return { ok: false, reason: 'Invalid quantity' };
   const def = getItemDef(registry, itemId);
@@ -38,14 +40,14 @@ export function addItemToContainer(slots, itemId, qty, registry, maxSlots = MAX_
       existing.qty += amount;
       return { ok: true };
     }
-    if (slots.length >= maxSlots) {
+    if (slots.length >= resolvedMaxSlots) {
       return { ok: false, reason: 'Inventory is full' };
     }
     slots.push({ itemId, qty: amount });
     return { ok: true };
   }
 
-  if (slots.length + amount > maxSlots) {
+  if (slots.length + amount > resolvedMaxSlots) {
     return { ok: false, reason: 'Not enough free inventory slots' };
   }
   for (let i = 0; i < amount; i++) {
@@ -92,13 +94,14 @@ export function hasIngredients(slots, ingredients = []) {
 
 /**
  * Compute total carry weight in kg (inventory + equipped gear excluding mount).
- * Noted items (`note:<id>`) weigh only 0.01 kg each!
+ * Noted items (`note:<id>`) weigh only `noteUnitWeight` (default 0.01 kg) each!
  */
 export function computeTotalWeight(inventorySlots = [], equipment = {}, registry) {
+  const noteWeight = registry?.gameplay?.inventory?.noteUnitWeight ?? 0.01;
   let weight = 0;
   for (const entry of inventorySlots) {
     if (isNoteItemId(entry.itemId)) {
-      weight += 0.01 * entry.qty;
+      weight += noteWeight * entry.qty;
       continue;
     }
     const def = registry.items.get(entry.itemId);

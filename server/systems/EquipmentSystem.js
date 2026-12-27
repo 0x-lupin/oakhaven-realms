@@ -149,8 +149,9 @@ export class EquipmentSystem {
     }
 
     // Removing 1 slotEntry frees 1 slot (if qty === 1); ensure displaced items fit
+    const maxSlots = this.registry.gameplay?.inventory?.maxSlots ?? 32;
     const freedSlots = slotEntry.qty === 1 ? 1 : 0;
-    const freeAfter = 32 - inv.slots.length + freedSlots;
+    const freeAfter = maxSlots - inv.slots.length + freedSlots;
     if (displaced.length > freeAfter) {
       return { ok: false, reason: 'Free an inventory slot before swapping 2H + Offhand gear' };
     }
@@ -264,15 +265,16 @@ export class EquipmentSystem {
     }
 
     const now = Date.now();
+    const cdMs = this.registry.gameplay?.inventory?.consumableCooldownMs ?? 3000;
     if ((combat.cooldowns._potion || 0) > now) {
-      return { ok: false, reason: 'Food cooldown active (3s)' };
+      return { ok: false, reason: `Food cooldown active (${Math.round(cdMs / 1000)}s)` };
     }
 
     if (!removeItemFromContainer(inv.slots, itemId, 1)) {
       return { ok: false, reason: 'No rations left' };
     }
 
-    combat.cooldowns._potion = now + 3000;
+    combat.cooldowns._potion = now + cdMs;
     const healed = Math.min(combat.maxHp - combat.hp, def.healAmount || 0);
     const energized = Math.min(combat.maxEnergy - combat.energy, def.energyAmount || 0);
     combat.hp = Math.min(combat.maxHp, combat.hp + (def.healAmount || 0));

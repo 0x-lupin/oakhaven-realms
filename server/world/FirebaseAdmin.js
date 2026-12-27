@@ -70,10 +70,49 @@ export async function verifyFirebaseIdToken(idToken) {
       uid: decoded.uid,
       name: decoded.name || null,
       email: decoded.email || null,
+      emailVerified: Boolean(decoded.email_verified),
       picture: decoded.picture || null,
     };
   } catch (err) {
     console.warn('[FirebaseAdmin] ID token verification failed:', err.message);
     return null;
   }
+}
+
+function parseAllowlist(extra, envValue, lowercase = false) {
+  const out = new Set();
+  const addItem = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    out.add(lowercase ? clean.toLowerCase() : clean);
+  };
+  if (extra) {
+    for (const entry of extra) addItem(entry);
+  }
+  if (typeof envValue === 'string' && envValue.trim()) {
+    for (const part of envValue.split(',')) addItem(part);
+  }
+  return out;
+}
+
+/**
+ * Determine whether a cryptographically verified Firebase user is a server administrator.
+ * Checks UID allowlist (`ADMIN_UIDS`) and verified-email allowlist (`ADMIN_EMAILS`).
+ */
+export function isVerifiedAdmin(verified, adminConfig = {}) {
+  if (!verified?.uid) return false;
+
+  const uidAllowlist = parseAllowlist(adminConfig?.adminUids, process.env.ADMIN_UIDS, false);
+  if (uidAllowlist.has(verified.uid)) return true;
+
+  if (verified.emailVerified === true && typeof verified.email === 'string' && verified.email) {
+    const emailAllowlist = parseAllowlist(
+      adminConfig?.adminEmails,
+      process.env.ADMIN_EMAILS,
+      true
+    );
+    if (emailAllowlist.has(verified.email.trim().toLowerCase())) return true;
+  }
+
+  return false;
 }

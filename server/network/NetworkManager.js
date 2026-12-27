@@ -6,16 +6,18 @@ import {
   GameEvents,
   ServerMsg,
 } from '../../shared/core/Protocol.js';
+import { distance2D, fromNoteItemId } from '../../shared/rules/Formulas.js';
 import {
   createEmptyCosmetics,
   createEmptyEquipment,
 } from '../../shared/rules/LoadoutResolver.js';
-import { verifyFirebaseIdToken } from '../world/FirebaseAdmin.js';
+import { isVerifiedAdmin, verifyFirebaseIdToken } from '../world/FirebaseAdmin.js';
+import { SessionRateLimiter } from './RateLimiter.js';
 
 /**
- * Bridges WebSocket connections <-> authoritative ECS player entities,
- * routes client intent packets to simulation systems, persists character records,
- * and broadcasts 10 Hz zone-filtered delta-compressed snapshots with prediction acks.
+ * Bridges WebSocket & HTTP RPC connections <-> authoritative ECS player entities,
+ * routes client intent packets to simulation systems, enforces per-session rate limits,
+ * persists character records, and broadcasts 10 Hz zone-filtered delta-compressed snapshots.
  */
 export class NetworkManager {
   constructor({
@@ -26,6 +28,7 @@ export class NetworkManager {
     zoneManager,
     persistence,
     events,
+    adminConfig = {},
   }) {
     this.wss = wss;
     this.httpBridge = httpBridge;
@@ -34,8 +37,9 @@ export class NetworkManager {
     this.zoneManager = zoneManager;
     this.persistence = persistence;
     this.events = events;
+    this.adminConfig = adminConfig || {};
 
-    /** @type {Map<string, { conn: any, playerId: string|null, token: string|null, lastDigests: Map<string, string>, snapTick: number, forceKeyframe: boolean }>} */
+    /** @type {Map<string, { conn: any, playerId: string|null, token: string|null, lastDigests: Map<string, string>, snapTick: number, forceKeyframe: boolean, rateLimiter: SessionRateLimiter }>} */
     this._sessions = new Map();
     /** @type {Map<string, string>} playerId -> connId */
     this._playerConn = new Map();
@@ -110,6 +114,7 @@ export class NetworkManager {
       playerId,
       name: player.name,
       authenticated: Boolean(player.uid),
+      isAdmin: Boolean(player.isAdmin),
       uid: player.uid || null,
       lastSavedAt: player.lastSavedAt || null,
       zoneId: tf.zoneId,
@@ -157,12 +162,33 @@ export class NetworkManager {
       lastDigests: new Map(),
       snapTick: 0,
       forceKeyframe: true,
+      rateLimiter: new SessionRateLimiter(this.registry.gameplay?.rateLimits),
     };
     this._sessions.set(conn.id, session);
 
     conn.on('message', (raw) => {
       const pkt = decodePacket(raw);
-      if (!pkt) return;
+      if (!pkt) {
+        const res = session.rateLimiter.recordMalformed();
+        if (res.shouldDisconnect) conn.close();
+        return;
+      }
+      const rl = session.rateLimiter.consume(pkt.type);
+      if (!rl.allowed) {
+        if (rl.shouldWarn && session.playerId) {
+          this.notifyPlayer(
+            session.playerId,
+            rl.bucket === 'chat'
+              ? 'Slow down — sending chat messages too quickly.'
+              : 'Action rate limit exceeded — please slow down.',
+            'warn'
+          );
+        }
+        if (rl.shouldDisconnect) {
+          conn.close();
+        }
+        return;
+      }
       this._handleMessage(session, pkt.type, pkt.payload);
     });
 
@@ -320,6 +346,7 @@ export class NetworkManager {
     const alreadyLinked = player.uid === verified.uid;
     player.uid = verified.uid;
     player.token = verified.uid;
+    player.isAdmin = isVerifiedAdmin(verified, this.adminConfig);
     session.uid = verified.uid;
     session.token = verified.uid;
 
@@ -504,9 +531,12 @@ export class NetworkManager {
           ],
         };
 
+    const isAdmin = isVerifiedAdmin(verified, this.adminConfig);
+
     this.ecs.addComponent(playerId, 'Player', {
       token: session.token,
       uid: session.uid,
+      isAdmin,
       lastSavedAt: saved?.updatedAt || null,
       name: cleanName,
       inputQueue: [],
@@ -585,6 +615,7 @@ export class NetworkManager {
         playerId,
         token: session.token,
         name: cleanName,
+        isAdmin,
         zoneId: startZoneId,
         zoneRules: this.zoneManager.getZoneRules(startZoneId),
         serverTime: Date.now(),
@@ -609,21 +640,30 @@ export class NetworkManager {
     if (this.ecs.hasComponents(entityId, ['ResourceNode'])) {
       this.systems.gathering?.startGathering(playerId, entityId);
       this.syncPrivateState(playerId);
+    } else if (this.ecs.hasComponents(entityId, ['LootBag'])) {
+      this.systems.loot?.claimLootBag(playerId, entityId);
     }
   }
 
   _changeZone(session, targetZoneId, pvpFlagged = undefined) {
     const playerId = session.playerId;
-    if (!playerId) return;
+    if (!playerId) return { ok: false, reason: 'No player' };
     const player = this.ecs.getComponent(playerId, 'Player');
     const tf = this.ecs.getComponent(playerId, 'Transform');
     const combat = this.ecs.getComponent(playerId, 'CombatState');
     if (!combat?.alive) {
       this.notifyPlayer(playerId, 'Wait until you recover before traveling.', 'warn');
-      return;
+      return { ok: false, reason: 'Downed' };
     }
 
+    const now = Date.now();
+    const inCombat = Boolean(this.systems.combat?.isInCombat(playerId, now));
+
     if (typeof pvpFlagged === 'boolean') {
+      if (player.pvpFlagged && pvpFlagged === false && inCombat) {
+        this.notifyPlayer(playerId, 'Cannot disable your Hostile PvP Flag while in combat!', 'warn');
+        return { ok: false, reason: 'In combat' };
+      }
       player.pvpFlagged = pvpFlagged;
       if (!targetZoneId || targetZoneId === tf.zoneId) {
         this.notifyPlayer(
@@ -632,18 +672,65 @@ export class NetworkManager {
           player.pvpFlagged ? 'warn' : 'info'
         );
         this.syncPrivateState(playerId);
-        return;
+        return { ok: true };
       }
     }
 
     const nextZone = this.zoneManager.getZone(targetZoneId);
-    if (!nextZone || targetZoneId === tf.zoneId) return;
+    if (!nextZone || targetZoneId === tf.zoneId) return { ok: false, reason: 'Invalid zone' };
 
+    if (inCombat) {
+      this.notifyPlayer(playerId, 'Cannot travel between zones while in combat!', 'warn');
+      return { ok: false, reason: 'In combat' };
+    }
+
+    const inv = this.ecs.getComponent(playerId, 'Inventory');
+    const hasCargoItem = (inv?.slots || []).some(
+      (s) => s.qty > 0 && this.registry.items.get(fromNoteItemId(s.itemId))?.category === 'cargo'
+    );
+    const hasCargo = Boolean(player.caravanContract) || hasCargoItem;
+
+    const currentZone = this.zoneManager.getZone(tf.zoneId);
+    const defaultPortalRadius = this.registry.gameplay?.travel?.portalInteractRadius ?? 4.8;
+    const matchingPortal = (currentZone?.portals || []).find(
+      (p) =>
+        p.targetZoneId === nextZone.id &&
+        distance2D(tf.x, tf.z, p.x, p.z) <= (p.radius || defaultPortalRadius)
+    );
+
+    if (hasCargo && this.registry.gameplay?.travel?.requireGateWithCargo !== false) {
+      if (!matchingPortal) {
+        this.notifyPlayer(
+          playerId,
+          'Cannot fast-travel while hauling caravan cargo! Ride to a Frontier Caravan Gate.',
+          'warn'
+        );
+        return { ok: false, reason: 'Must use physical Caravan Gate with cargo' };
+      }
+      if (matchingPortal.allowsCargo === false) {
+        this.notifyPlayer(
+          playerId,
+          'Caravan cargo cannot pass through that portal!',
+          'warn'
+        );
+        return { ok: false, reason: 'Portal forbids cargo' };
+      }
+    }
+
+    this.systems.economy?.cancelTradesForPlayer(playerId, 'Trade cancelled — player traveled away.');
     player.gatherState = null;
     player.inputQueue.length = 0;
+
+    const destBaseX = Number.isFinite(matchingPortal?.spawnX)
+      ? matchingPortal.spawnX
+      : nextZone.spawnPoint.x;
+    const destBaseZ = Number.isFinite(matchingPortal?.spawnZ)
+      ? matchingPortal.spawnZ
+      : nextZone.spawnPoint.z;
+
     tf.zoneId = nextZone.id;
-    tf.x = Number((nextZone.spawnPoint.x + (Math.random() - 0.5) * 2.0).toFixed(2));
-    tf.z = Number((nextZone.spawnPoint.z + (Math.random() - 0.5) * 2.0).toFixed(2));
+    tf.x = Number((destBaseX + (Math.random() - 0.5) * 1.2).toFixed(2));
+    tf.z = Number((destBaseZ + (Math.random() - 0.5) * 1.2).toFixed(2));
     tf.moving = false;
     tf.anim = 'idle';
 
@@ -653,41 +740,53 @@ export class NetworkManager {
     session.forceKeyframe = true;
     this.broadcastSnapshots(true, session);
     this.notifyPlayer(playerId, `Traveled to ${nextZone.name}`, 'info');
+    return { ok: true };
   }
 
   _toggleCitySiegeEvent(playerId, zoneId = null) {
+    const player = this.ecs.getComponent(playerId, 'Player');
+    if (!player?.isAdmin) {
+      this.notifyPlayer(
+        playerId,
+        'Only Realm Wardens (admins) can declare or end a City Siege.',
+        'warn'
+      );
+      return { ok: false, reason: 'Unauthorized' };
+    }
+
     const tf = this.ecs.getComponent(playerId, 'Transform');
     const targetZone = zoneId && this.registry.zones.has(zoneId) ? zoneId : tf.zoneId;
+    const zoneDef = this.registry.zones.get(targetZone);
     const current = this.zoneManager.getZoneRules(targetZone);
-    const base = this.registry.zones.get(targetZone).rules;
 
     const isSiegeActive = current._siegeEventActive === true;
     if (isSiegeActive) {
       this.zoneManager.resetZoneRules(targetZone);
       this.broadcastToZone(targetZone, ServerMsg.CHAT, {
         sender: 'World Event',
-        text: `Peace restored in ${this.registry.zones.get(targetZone).name}! Normal zone rules active.`,
+        text: `Peace restored in ${zoneDef.name}! Normal zone rules active.`,
         system: true,
         ts: Date.now(),
       });
-    } else {
-      this.zoneManager.setZoneRules(targetZone, {
-        _siegeEventActive: true,
-        pvpMode: 'siege',
-        deathRule: 'partial_loot',
-        ipSoftCap: 950,
-        ipExcessKept: 0.25,
-        allowCosmeticOverrides: false,
-        allowMounts: false,
-        craftingBonus: base.craftingBonus,
-      });
-      this.broadcastToZone(targetZone, ServerMsg.CHAT, {
-        sender: 'World Event',
-        text: `CITY SIEGE DECLARED in ${this.registry.zones.get(targetZone).name}! Open PvP, 950 IP Cap, Mounts & Cosmetics Disabled!`,
-        system: true,
-        ts: Date.now(),
-      });
+      return { ok: true, active: false };
     }
+
+    const siegeRules =
+      zoneDef?.events?.siege?.rules ||
+      this.registry.gameplay?.worldEvents?.siege?.defaultRulesPatch ||
+      {};
+    const applied = this.zoneManager.setZoneRules(targetZone, {
+      ...siegeRules,
+      craftingBonus: siegeRules.craftingBonus ?? zoneDef.rules.craftingBonus,
+      _siegeEventActive: true,
+    });
+    this.broadcastToZone(targetZone, ServerMsg.CHAT, {
+      sender: 'World Event',
+      text: `CITY SIEGE DECLARED in ${zoneDef.name}! Open PvP, ${applied?.ipSoftCap || 950} IP Cap, Mounts & Cosmetics Disabled!`,
+      system: true,
+      ts: Date.now(),
+    });
+    return { ok: true, active: true };
   }
 
   _handleChat(playerId, text) {
@@ -759,7 +858,7 @@ export class NetworkManager {
     this.persistPlayer(pid);
     this.persistence.flush();
     this.systems.economy?.cleanupPlayer(pid);
-    this.systems.party?.leaveParty(pid);
+    this.systems.party?.cleanupPlayer(pid);
     this._playerConn.delete(pid);
     this.ecs.destroyEntity(pid);
     this.events.emit(GameEvents.PLAYER_LEFT, { playerId: pid });
@@ -944,6 +1043,23 @@ export class NetworkManager {
         yaw,
         modelId: npc.modelId,
         color: npc.color,
+      };
+    }
+
+    if (this.ecs.hasComponents(eid, ['LootBag'])) {
+      const bag = this.ecs.getComponent(eid, 'LootBag');
+      return {
+        id: eid,
+        kind: 'lootbag',
+        name: `${bag.victimName}'s Loot`,
+        ownerId: bag.ownerId || null,
+        ownerName: bag.ownerName || null,
+        ownerPriorityUntil: bag.ownerPriorityUntil || 0,
+        silver: bag.silver || 0,
+        itemCount: (bag.items || []).reduce((acc, i) => acc + (i.qty || 0), 0),
+        x,
+        z,
+        yaw,
       };
     }
 

@@ -26,13 +26,13 @@ rules_version = '2';
 // Flat collection of player expedition journal entries & public Oakhaven Tavern Board notices (no PII).
 // Fields:
 //   - ownerId: string (required, immutable, 1..128 chars) - Firebase Auth UID of the author
-//   - authorName: string (required, 1..40 chars) - In-game author display name
+//   - authorName: string (required, immutable, 1..40 chars) - In-game author display name
 //   - title: string (required, 1..80 chars) - Short journal or notice title
 //   - body: string (required, 1..400 chars) - Journal entry or tavern notice text
 //   - zoneId: string (required, 1..64 chars) - Zone where the note was written
 //   - isPublic: bool (required) - Whether pinned publicly on the Oakhaven Tavern Board
-//   - createdAt: number (required, immutable, > 0) - Creation timestamp in epoch milliseconds
-//   - updatedAt: number (required, >= createdAt; == createdAt on create) - Last update timestamp in epoch milliseconds
+//   - createdAt: int (required, immutable, > 0, <= updatedAt) - Creation timestamp in epoch milliseconds
+//   - updatedAt: int (required, >= createdAt, <= request.time.toMillis() + 60000; == createdAt on create, monotonic non-decreasing on update) - Last update timestamp in epoch milliseconds
 //
 // ===============================================================
 // Access Matrix
@@ -47,10 +47,12 @@ rules_version = '2';
 //   - get, list: authenticated owner (resource.data.ownerId == request.auth.uid)
 //                OR any authenticated user when resource.data.isPublic == true
 //   - create: authenticated user creating own note (ownerId == request.auth.uid,
-//             createdAt == updatedAt, valid schema & bounds)
+//             int createdAt == updatedAt > 0, updatedAt <= request.time.toMillis() + 60000,
+//             valid schema & bounds)
 //   - update: authenticated owner only (resource.data.ownerId == request.auth.uid,
-//             valid schema & bounds, immutable ownerId & createdAt;
-//             mutable fields: authorName, title, body, zoneId, isPublic, updatedAt)
+//             valid schema & bounds, immutable ownerId, authorName & createdAt,
+//             monotonic updatedAt >= resource.data.updatedAt and <= request.time.toMillis() + 60000;
+//             mutable fields: title, body, zoneId, isPublic, updatedAt)
 //   - delete: authenticated owner only (resource.data.ownerId == request.auth.uid)
 //
 // All other paths (/{document=**}):
@@ -96,8 +98,10 @@ service cloud.firestore {
         && data.body is string && data.body.size() > 0 && data.body.size() <= 400
         && data.zoneId is string && data.zoneId.size() > 0 && data.zoneId.size() <= 64
         && data.isPublic is bool
-        && data.createdAt is number && data.createdAt > 0
-        && data.updatedAt is number && data.updatedAt >= data.createdAt;
+        && data.createdAt is int && data.createdAt > 0
+        && data.updatedAt is int
+        && data.updatedAt >= data.createdAt
+        && data.updatedAt <= request.time.toMillis() + 60000;
     }
 
     // ===============================================================
@@ -124,7 +128,8 @@ service cloud.firestore {
       allow update: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid
         && isValidAdventurerNote(request.resource.data)
-        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+        && areImmutableFieldsUnchanged(['ownerId', 'authorName', 'createdAt'])
+        && request.resource.data.updatedAt >= resource.data.updatedAt;
 
       allow delete: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid;

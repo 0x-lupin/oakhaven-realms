@@ -227,6 +227,78 @@ export function stepMovement({
   };
 }
 
+/**
+ * Stepped collision-aware dash integrator that respects zone obstacles and bounds
+ * so dash skills cannot tunnel through fountains, pillars, or arena boundaries.
+ */
+export function stepDash({
+  x,
+  z,
+  targetX,
+  targetZ,
+  stopOffset = 1.25,
+  substepDist = 0.4,
+  entityRadius = 0.55,
+  zone = null,
+}) {
+  let curX = Number(x) || 0;
+  let curZ = Number(z) || 0;
+  const rawDist = distance2D(curX, curZ, targetX, targetZ);
+  const totalDist = Math.max(0, rawDist - Math.max(0, stopOffset));
+
+  if (totalDist <= 0.001 || rawDist <= 0.001) {
+    if (zone?.obstacles?.length) {
+      const slid = resolveCircleObstacles(curX, curZ, entityRadius, zone.obstacles);
+      curX = slid.x;
+      curZ = slid.z;
+    }
+    if (zone?.bounds) {
+      const clamped = clampToZoneBounds(curX, curZ, entityRadius, zone.bounds);
+      curX = clamped.x;
+      curZ = clamped.z;
+    }
+    return {
+      x: Number(curX.toFixed(4)),
+      z: Number(curZ.toFixed(4)),
+    };
+  }
+
+  const dirX = (targetX - curX) / rawDist;
+  const dirZ = (targetZ - curZ) / rawDist;
+  const steps = Math.max(1, Math.ceil(totalDist / Math.max(0.1, substepDist)));
+  const stepLen = totalDist / steps;
+
+  for (let i = 0; i < steps; i++) {
+    const prevX = curX;
+    const prevZ = curZ;
+    let nextX = curX + dirX * stepLen;
+    let nextZ = curZ + dirZ * stepLen;
+
+    if (zone?.obstacles?.length) {
+      const slid = resolveCircleObstacles(nextX, nextZ, entityRadius, zone.obstacles);
+      nextX = slid.x;
+      nextZ = slid.z;
+    }
+    if (zone?.bounds) {
+      const clamped = clampToZoneBounds(nextX, nextZ, entityRadius, zone.bounds);
+      nextX = clamped.x;
+      nextZ = clamped.z;
+    }
+
+    const forwardProgress = (nextX - prevX) * dirX + (nextZ - prevZ) * dirZ;
+    curX = nextX;
+    curZ = nextZ;
+    if (forwardProgress < 0.005) {
+      break;
+    }
+  }
+
+  return {
+    x: Number(curX.toFixed(4)),
+    z: Number(curZ.toFixed(4)),
+  };
+}
+
 export function distance2D(ax, az, bx, bz) {
   const dx = ax - bx;
   const dz = az - bz;

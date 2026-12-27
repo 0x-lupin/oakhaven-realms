@@ -248,8 +248,18 @@ export class GameClient {
 
     this.events.on('input:interact_nearest', () => {
       const nearest = this.entityRenderer.findNearestInteractable(5.4);
-      if (!nearest) return;
-      this._interactWithEntity(nearest);
+      if (nearest) {
+        this._interactWithEntity(nearest);
+        return;
+      }
+      const localPos = this.entityRenderer.getLocalPlayerPosition();
+      const defaultRadius = this.registry.gameplay?.travel?.portalInteractRadius ?? 4.8;
+      const nearPortal = (this.currentZoneDef?.portals || []).find(
+        (p) => distance2D(localPos.x, localPos.z, p.x, p.z) <= (p.radius || defaultRadius)
+      );
+      if (nearPortal) {
+        this.network.send(ClientMsg.CHANGE_ZONE, { zoneId: nearPortal.targetZoneId });
+      }
     });
 
     this.events.on('input:world_click', ({ ndcX, ndcY }) => {
@@ -266,7 +276,7 @@ export class GameClient {
   }
 
   _interactWithEntity(ent) {
-    if (ent.kind === 'node') {
+    if (ent.kind === 'node' || ent.kind === 'lootbag') {
       this.network.send(ClientMsg.INTERACT, { entityId: ent.id });
     } else if (ent.kind === 'npc') {
       const localPos = this.entityRenderer.getLocalPlayerPosition();
@@ -385,7 +395,14 @@ export class GameClient {
       this.environmentGroup.add(prop);
     }
 
-    // 5. Low-poly Zone Boundary Markers (Stone Bollards / Perimeter Rocks)
+    // 5. Physical Zone Portals & Caravan Gates
+    for (const portal of zone.portals || []) {
+      const arch = this.assetManager.createPortalArchModel(portal);
+      arch.position.set(portal.x, 0, portal.z);
+      this.environmentGroup.add(arch);
+    }
+
+    // 6. Low-poly Zone Boundary Markers (Stone Bollards / Perimeter Rocks)
     const postMat = this.assetManager.mat('#5d6166', { roughness: 0.88 });
     for (let x = -hw; x <= hw; x += 8) {
       for (const z of [-hd, hd]) {

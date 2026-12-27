@@ -183,6 +183,10 @@ export class HUDController {
     document.getElementById('btn-nearby-open')?.addEventListener('click', () => {
       if (this._nearestNpcId) {
         this.openNpcStation(this._nearestNpcId);
+      } else if (this._nearestLootBagId) {
+        this.network.send(ClientMsg.INTERACT, { entityId: this._nearestLootBagId });
+      } else if (this._nearestPortalZoneId) {
+        this.network.send(ClientMsg.CHANGE_ZONE, { zoneId: this._nearestPortalZoneId });
       } else {
         this.events.emit('input:interact_nearest');
       }
@@ -311,12 +315,47 @@ export class HUDController {
     this.events.on(ServerMsg.TRADE_STATE, (payload) => {
       this.tradeState = payload;
       const dialog = document.getElementById('trade-dialog');
-      if (!dialog) return;
+      const inviteBanner = document.getElementById('trade-invite-banner');
+
+      if (payload.pending && payload.incoming) {
+        if (inviteBanner) {
+          inviteBanner.innerHTML = `
+            <div class="target-top">
+              <strong>Trade Request</strong>
+              <span class="target-sub">${this._esc(payload.fromName || 'Adventurer')}</span>
+            </div>
+            <div class="target-actions">
+              <button type="button" id="btn-trade-accept" class="btn-primary-sm">Accept</button>
+              <button type="button" id="btn-trade-decline" class="btn-chip">Decline</button>
+            </div>
+          `;
+          inviteBanner.hidden = false;
+          inviteBanner.querySelector('#btn-trade-accept')?.addEventListener('click', () => {
+            this.network.send(ClientMsg.TRADE_ACTION, {
+              mode: 'accept',
+              tradeId: payload.tradeId,
+            });
+          });
+          inviteBanner.querySelector('#btn-trade-decline')?.addEventListener('click', () => {
+            this.network.send(ClientMsg.TRADE_ACTION, {
+              mode: 'decline',
+              tradeId: payload.tradeId,
+            });
+          });
+        }
+        return;
+      }
+
       if (payload.active) {
-        if (!dialog.open) dialog.showModal();
+        if (inviteBanner) inviteBanner.hidden = true;
+        if (dialog && !dialog.open) dialog.showModal();
         this._renderTradeDialog();
-      } else if (dialog.open) {
-        dialog.close();
+        return;
+      }
+
+      if (!payload.pending) {
+        if (inviteBanner) inviteBanner.hidden = true;
+        if (dialog?.open) dialog.close();
       }
     });
   }
@@ -339,7 +378,7 @@ export class HUDController {
   }
 
   onWorldEntitiesUpdated() {
-    // Refresh active target frame HP & check nearby NPC station prompts
+    // Refresh active target frame HP & check nearby NPC / LootBag / Portal prompts
     if (this.entityRenderer.selectedTargetId) {
       const rec = this.entityRenderer.actors.get(this.entityRenderer.selectedTargetId);
       this.updateTargetFrame(rec ? rec.data : null);
@@ -347,23 +386,56 @@ export class HUDController {
 
     const pos = this.entityRenderer.getLocalPlayerPosition();
     let nearNpc = null;
-    let bestDist = 4.9;
+    let bestNpcDist = 4.9;
+    let nearBag = null;
+    let bestBagDist = this.registry.gameplay?.lootBag?.interactRange ?? 4.2;
+
     for (const rec of this.entityRenderer.actors.values()) {
-      if (rec.kind !== 'npc') continue;
       const d = distance2D(pos.x, pos.z, rec.root.position.x, rec.root.position.z);
-      if (d <= bestDist) {
-        bestDist = d;
+      if (rec.kind === 'npc' && d <= bestNpcDist) {
+        bestNpcDist = d;
         nearNpc = rec.data;
+      } else if (rec.kind === 'lootbag' && d <= bestBagDist) {
+        bestBagDist = d;
+        nearBag = rec.data;
+      }
+    }
+
+    let nearPortal = null;
+    const zoneDef = this.state?.zoneId ? this.registry.zones.get(this.state.zoneId) : null;
+    const defaultPortalRadius = this.registry.gameplay?.travel?.portalInteractRadius ?? 4.8;
+    for (const portal of zoneDef?.portals || []) {
+      const d = distance2D(pos.x, pos.z, portal.x, portal.z);
+      if (d <= (portal.radius || defaultPortalRadius)) {
+        nearPortal = portal;
+        break;
       }
     }
 
     const banner = document.getElementById('nearby-prompt');
-    if (nearNpc) {
+    const promptText = document.getElementById('nearby-prompt-text');
+    const promptBtn = document.getElementById('btn-nearby-open');
+    this._nearestNpcId = null;
+    this._nearestLootBagId = null;
+    this._nearestPortalZoneId = null;
+
+    if (nearBag) {
+      this._nearestLootBagId = nearBag.id;
+      promptText.textContent = `${nearBag.name} • ${nearBag.silver || 0} Ag, ${nearBag.itemCount || 0} items`;
+      if (promptBtn) promptBtn.innerHTML = `Claim Loot <kbd>Space</kbd>`;
+      banner.hidden = false;
+    } else if (nearNpc) {
       this._nearestNpcId = nearNpc.npcId;
-      document.getElementById('nearby-prompt-text').textContent = `${nearNpc.name} • ${nearNpc.title || nearNpc.role}`;
+      promptText.textContent = `${nearNpc.name} • ${nearNpc.title || nearNpc.role}`;
+      if (promptBtn) promptBtn.innerHTML = `Open Station <kbd>Space</kbd>`;
+      banner.hidden = false;
+    } else if (nearPortal) {
+      this._nearestPortalZoneId = nearPortal.targetZoneId;
+      const destName = this.registry.zones.get(nearPortal.targetZoneId)?.name || nearPortal.targetZoneId;
+      promptText.textContent = `${nearPortal.name} • Travel to ${destName}`;
+      if (promptBtn) promptBtn.innerHTML = `Cross Gate <kbd>Space</kbd>`;
       banner.hidden = false;
     } else {
-      this._nearestNpcId = null;
       banner.hidden = true;
     }
   }
@@ -430,7 +502,7 @@ export class HUDController {
     if (s.caravanContract) {
       caravanBanner.hidden = false;
       document.getElementById('caravan-banner-text').textContent =
-        `Active Caravan: Haul ${s.caravanContract.name} -> Whispering Wilds Outpost (+${s.caravanContract.rewardSilver} Ag)`;
+        `Active Caravan: Ride through Frontier Caravan Gate to haul ${s.caravanContract.name} -> Whispering Wilds Outpost (+${s.caravanContract.rewardSilver} Ag)`;
     } else {
       caravanBanner.hidden = true;
     }
@@ -455,6 +527,12 @@ export class HUDController {
     pvpBadge.className =
       'badge ' +
       (mode === 'SAFE' ? 'badge-safe' : mode === 'FLAGGED' ? 'badge-flagged' : 'badge-pvp');
+
+    const siegeBtn = document.getElementById('btn-toggle-siege');
+    if (siegeBtn) {
+      siegeBtn.hidden = !s.isAdmin;
+      siegeBtn.textContent = rules._siegeEventActive ? 'End Siege' : 'Siege Event';
+    }
   }
 
   _renderHotbar() {
@@ -576,6 +654,11 @@ export class HUDController {
       const pct = Math.round(((ent.charges || 0) / Math.max(1, ent.maxCharges)) * 100);
       document.getElementById('target-hp-fill').style.width = `${pct}%`;
       document.getElementById('target-hp-text').textContent = `${ent.charges} / ${ent.maxCharges} charges`;
+      pActions.hidden = true;
+    } else if (ent.kind === 'lootbag') {
+      document.getElementById('target-meta').textContent = 'Loot Bag';
+      document.getElementById('target-hp-fill').style.width = '100%';
+      document.getElementById('target-hp-text').textContent = `${ent.silver || 0} Ag • ${ent.itemCount || 0} items`;
       pActions.hidden = true;
     } else if (ent.kind === 'npc') {
       document.getElementById('target-meta').textContent = ent.role;
@@ -874,16 +957,17 @@ export class HUDController {
         </button>
       </div>
 
-      <div class="section-label">Inventory (${s.inventory.slots.length} / 32 slots • ${s.inventory.currentWeight.toFixed(1)} kg)</div>
+      <div class="section-label">Inventory (${s.inventory.slots.length} / ${this.registry.gameplay?.inventory?.maxSlots ?? 32} slots • ${s.inventory.currentWeight.toFixed(1)} kg)</div>
       <div class="inv-grid">
     `;
 
+    const noteUnitWeight = this.registry.gameplay?.inventory?.noteUnitWeight ?? 0.01;
     s.inventory.slots.forEach((entry, idx) => {
       const noted = isNoteItemId(entry.itemId);
       const baseId = fromNoteItemId(entry.itemId);
       const def = this.registry.items.get(baseId);
       if (!def) return;
-      const w = noted ? 0.01 * entry.qty : (def.weight || 0) * entry.qty;
+      const w = noted ? noteUnitWeight * entry.qty : (def.weight || 0) * entry.qty;
       html += `
         <button
           type="button"
@@ -1367,7 +1451,7 @@ export class HUDController {
           party
             ? `
               <div class="row-card-top">
-                <span class="row-card-title">Active Party (${party.members.length}/5)</span>
+                <span class="row-card-title">Active Party (${party.members.length}/${this.registry.gameplay?.party?.maxMembers ?? 5})</span>
                 <span class="badge badge-gold">Raid: ${party.raidDifficulty.toUpperCase()}</span>
               </div>
               <div class="row-card-sub">
@@ -1445,6 +1529,10 @@ export class HUDController {
       return parts.join(', ') || 'Nothing offered yet';
     };
 
+    const disallowedCategories = new Set(
+      this.registry.gameplay?.trade?.disallowedCategories || ['cargo'],
+    );
+
     container.innerHTML = `
       <div class="list-stack">
         <div class="row-card">
@@ -1472,10 +1560,12 @@ export class HUDController {
           ${s.inventory.slots
             .map((entry) => {
               const def = this.registry.items.get(fromNoteItemId(entry.itemId));
+              const untradeable =
+                !def || def.tradeable === false || disallowedCategories.has(def.category);
               return `
-                <button type="button" class="inv-cell" data-trade-item="${entry.itemId}">
+                <button type="button" class="inv-cell" ${untradeable ? 'disabled title="Untradeable item"' : `data-trade-item="${entry.itemId}"`}>
                   <span class="slot-icon">${def?.icon || '📦'}</span>
-                  <span class="inv-name">${this._esc(def?.name || entry.itemId)} (x${entry.qty})</span>
+                  <span class="inv-name">${this._esc(def?.name || entry.itemId)} (x${entry.qty})${untradeable ? ' 🔒' : ''}</span>
                 </button>
               `;
             })

@@ -1,5 +1,5 @@
 import { GameEvents, ServerMsg } from '../../shared/core/Protocol.js';
-import { computeDamage, distance2D } from '../../shared/rules/Formulas.js';
+import { computeDamage, distance2D, stepDash } from '../../shared/rules/Formulas.js';
 import {
   addItemToContainer,
   computeTotalWeight,
@@ -9,8 +9,8 @@ import {
 /**
  * Authoritative PvE / PvP / Raid CombatSystem.
  * - Reads live `zoneManager.getZoneRules(zoneId)` (`pvpMode`, `deathRule`, `ipSoftCap`)
- * - Simulates melee cones, homing abilities, moving skillshot projectile entities,
- *   delayed ground AoE telegraphs, DoT/HoT/CC status ticks, Purge, and Cleanse.
+ * - Simulates melee cones, collision-checked homing dashes, moving skillshot projectiles,
+ *   delayed ground AoE telegraphs, DoT/HoT/CC status ticks, Purge, Cleanse, and LootBag drops.
  */
 export class CombatSystem {
   constructor({
@@ -22,6 +22,7 @@ export class CombatSystem {
     notifyPlayer,
     syncPrivateState,
     partySystem,
+    lootSystem = null,
   }) {
     this.ecs = ecs;
     this.registry = registry;
@@ -31,10 +32,18 @@ export class CombatSystem {
     this.notifyPlayer = notifyPlayer;
     this.syncPrivateState = syncPrivateState;
     this.partySystem = partySystem;
+    this.lootSystem = lootSystem;
     /** @type {Array<any>} */
     this._telegraphs = [];
     this._nextTelegraphId = 1;
     this._lastRegenTick = Date.now();
+  }
+
+  isInCombat(entityId, now = Date.now()) {
+    const combat = this.ecs.getComponent(entityId, 'CombatState');
+    if (!combat?.alive || !combat.lastCombatAt) return false;
+    const combatLockMs = this.registry.gameplay?.combat?.combatLockMs ?? 6000;
+    return now - combat.lastCombatAt < combatLockMs;
   }
 
   canAttack(attackerId, defenderId) {
@@ -146,7 +155,6 @@ export class CombatSystem {
     // Spend energy & start cooldown
     combat.energy = Math.max(0, combat.energy - energyCost);
     combat.cooldowns[skill.id] = now + skill.cooldownMs;
-    combat.lastCombatAt = now;
     tf.anim = 'attack';
 
     if (skill.delivery === 'self_buff') {
@@ -199,20 +207,46 @@ export class CombatSystem {
       });
     } else if (skill.delivery === 'homing') {
       const tTf = this.ecs.getComponent(resolvedTargetId, 'Transform');
+      let dashBlocked = false;
       if (skill.dashToTarget && tTf) {
-        const angle = Math.atan2(tTf.x - tf.x, tTf.z - tf.z);
-        const stopDist = Math.max(0, distance2D(tf.x, tf.z, tTf.x, tTf.z) - 1.25);
-        tf.x = Number((tf.x + Math.sin(angle) * stopDist).toFixed(3));
-        tf.z = Number((tf.z + Math.cos(angle) * stopDist).toFixed(3));
+        const zone = this.zoneManager.getZone(tf.zoneId);
+        const combatCfg = this.registry.gameplay?.combat || {};
+        const dashed = stepDash({
+          x: tf.x,
+          z: tf.z,
+          targetX: tTf.x,
+          targetZ: tTf.z,
+          stopOffset: combatCfg.dashStopOffset ?? 1.25,
+          substepDist: combatCfg.dashSubstepDist ?? 0.4,
+          entityRadius: 0.55,
+          zone,
+        });
+        tf.x = Number(dashed.x.toFixed(3));
+        tf.z = Number(dashed.z.toFixed(3));
+
+        const targetMob = this.ecs.getComponent(resolvedTargetId, 'Mob');
+        const reach = (combatCfg.dashHitGraceRange ?? 2.6) + (targetMob?.isBoss ? 1.2 : 0);
+        if (distance2D(tf.x, tf.z, tTf.x, tTf.z) > reach) {
+          dashBlocked = true;
+        }
       }
-      this._applyEffects(playerId, resolvedTargetId, skill, now);
-      this._emitCombatEvent(tf.zoneId, {
-        kind: 'homing',
-        sourceId: playerId,
-        targetId: resolvedTargetId,
-        skillId: skill.id,
-        color: skill.color,
-      });
+      if (dashBlocked) {
+        this._emitCombatEvent(tf.zoneId, {
+          kind: 'text',
+          targetId: playerId,
+          label: 'BLOCKED!',
+          color: '#f0b95b',
+        });
+      } else {
+        this._applyEffects(playerId, resolvedTargetId, skill, now);
+        this._emitCombatEvent(tf.zoneId, {
+          kind: 'homing',
+          sourceId: playerId,
+          targetId: resolvedTargetId,
+          skillId: skill.id,
+          color: skill.color,
+        });
+      }
     } else if (skill.delivery === 'skillshot') {
       let dx = destX - tf.x;
       let dz = destZ - tf.z;
@@ -459,10 +493,11 @@ export class CombatSystem {
     // 4. Natural HP & Energy regeneration every 1000ms
     if (now - this._lastRegenTick >= 1000) {
       this._lastRegenTick = now;
+      const outOfCombatDelay = this.registry.gameplay?.combat?.outOfCombatRegenDelayMs ?? 5500;
       for (const pid of this.ecs.query(['Player', 'CombatState'])) {
         const combat = this.ecs.getComponent(pid, 'CombatState');
         if (!combat.alive) continue;
-        const outOfCombat = now - (combat.lastCombatAt || 0) > 5500;
+        const outOfCombat = now - (combat.lastCombatAt || 0) > outOfCombatDelay;
         const hpRegen = outOfCombat ? Math.ceil(combat.maxHp * 0.045) : 2;
         const enRegen = outOfCombat ? 10 : 5;
         combat.hp = Math.min(combat.maxHp, combat.hp + hpRegen);
@@ -476,6 +511,11 @@ export class CombatSystem {
     const tCombat = this.ecs.getComponent(targetId, 'CombatState');
     const tTf = this.ecs.getComponent(targetId, 'Transform');
     if (!sCombat || !tCombat || !tCombat.alive || !tTf) return;
+
+    if (sourceId !== targetId && this.canAttack(sourceId, targetId)) {
+      sCombat.lastCombatAt = now;
+      tCombat.lastCombatAt = now;
+    }
 
     const isPvP =
       this.ecs.hasComponents(sourceId, ['Player']) &&
@@ -564,6 +604,10 @@ export class CombatSystem {
     }
 
     tCombat.lastCombatAt = now;
+    if (sourceId && sourceId !== targetId) {
+      const sCombat = this.ecs.getComponent(sourceId, 'CombatState');
+      if (sCombat) sCombat.lastCombatAt = now;
+    }
     if (mob && !mob.isDummy && !mob.targetId && this.ecs.hasComponents(sourceId, ['Player'])) {
       mob.targetId = sourceId;
       mob.state = 'chase';
@@ -603,7 +647,9 @@ export class CombatSystem {
     const vTf = this.ecs.getComponent(victimId, 'Transform');
     vCombat.alive = false;
     vCombat.statuses = [];
+    vCombat.lastCombatAt = 0;
 
+    const combatCfg = this.registry.gameplay?.combat || {};
     const mob = this.ecs.getComponent(victimId, 'Mob');
     if (mob) {
       const def = this.registry.mobs.get(mob.mobId);
@@ -613,13 +659,18 @@ export class CombatSystem {
 
       // Distribute XP & Loot to killer (and nearby party allies!)
       if (this.ecs.hasComponents(killerId, ['Player'])) {
+        const shareRadius = combatCfg.partyShareRadius ?? 26;
         const recipients = this.partySystem
-          ? this.partySystem.getNearbyPartyMembers(killerId, vTf.zoneId, vTf.x, vTf.z, 26)
+          ? this.partySystem.getNearbyPartyMembers(killerId, vTf.zoneId, vTf.x, vTf.z, shareRadius)
           : [killerId];
 
-        const diffMult = mob.difficulty === 'heroic' ? 1.8 : 1.0;
-        const shareFactor = recipients.length > 1 ? 0.75 : 1.0;
-        const xpEach = Math.max(5, Math.round((def.xp || 30) * diffMult * shareFactor));
+        const diffCfg =
+          this.registry.gameplay?.party?.difficulties?.[mob.difficulty || 'normal'] ||
+          this.registry.gameplay?.party?.difficulties?.normal;
+        const diffXpMult = diffCfg?.xpMultiplier ?? (mob.difficulty === 'heroic' ? 1.8 : 1.0);
+        const diffLootMult = diffCfg?.lootQtyMultiplier ?? (mob.difficulty === 'heroic' ? 2 : 1);
+        const shareFactor = recipients.length > 1 ? (combatCfg.partyXpShareFactor ?? 0.75) : 1.0;
+        const xpEach = Math.max(5, Math.round((def.xp || 30) * diffXpMult * shareFactor));
 
         for (const pid of recipients) {
           const skills = this.ecs.getComponent(pid, 'Skills');
@@ -638,7 +689,7 @@ export class CombatSystem {
               drop.min === drop.max
                 ? drop.min
                 : drop.min + Math.floor(Math.random() * (drop.max - drop.min + 1));
-            const qty = Math.max(1, Math.round(baseQty * (mob.difficulty === 'heroic' ? 2 : 1)));
+            const qty = Math.max(1, Math.round(baseQty * diffLootMult));
             if (drop.itemId === 'silver') {
               inv.silver = (inv.silver || 0) + qty;
             } else {
@@ -651,7 +702,7 @@ export class CombatSystem {
       }
     } else if (this.ecs.hasComponents(victimId, ['Player'])) {
       const rules = this.zoneManager.getZoneRules(vTf.zoneId);
-      vCombat.respawnAt = now + 3500;
+      vCombat.respawnAt = now + (combatCfg.playerRespawnMs ?? 3500);
       const pVictim = this.ecs.getComponent(victimId, 'Player');
       if (pVictim) pVictim.gatherState = null;
 
@@ -660,27 +711,33 @@ export class CombatSystem {
         if (pKiller) pKiller.pvpKills = (pKiller.pvpKills || 0) + 1;
         this.notifyPlayer?.(
           killerId,
-          `Defeated ${pVictim?.name || 'rival'} in ${rules.pvpMode.toUpperCase()} combat!`,
+          `Defeated ${pVictim?.name || 'rival'} in ${(rules.pvpMode || 'pvp').toUpperCase()} combat!`,
           'success'
         );
       }
 
-      if (rules.deathRule === 'partial_loot' || rules.deathRule === 'full_loot') {
-        const inv = this.ecs.getComponent(victimId, 'Inventory');
-        const lostSilver = Math.floor((inv?.silver || 0) * 0.15);
-        if (inv && lostSilver > 0) {
-          inv.silver -= lostSilver;
-          if (this.ecs.hasComponents(killerId, ['Inventory'])) {
-            const kInv = this.ecs.getComponent(killerId, 'Inventory');
-            kInv.silver = (kInv.silver || 0) + lostSilver;
-            this.syncPrivateState?.(killerId);
-          }
-        }
+      const dropRes = this.lootSystem?.handlePlayerDeath({
+        killerId,
+        victimId,
+        zoneId: vTf.zoneId,
+        deathRule: rules.deathRule,
+        now,
+      });
+
+      if (dropRes?.bagId) {
+        const itemQtyTotal = (dropRes.droppedItems || []).reduce((acc, it) => acc + it.qty, 0);
         this.notifyPlayer?.(
           victimId,
-          `Knocked down (${rules.deathRule})! Lost ${lostSilver} Silver. Respawning...`,
+          `Knocked down (${rules.deathRule})! Dropped a Loot Bag (${dropRes.droppedSilver} Silver, ${itemQtyTotal} items). Respawning...`,
           'warn'
         );
+        if (this.ecs.hasComponents(killerId, ['Player'])) {
+          this.notifyPlayer?.(
+            killerId,
+            `${pVictim?.name || 'Rival'} dropped a Loot Bag — interact to claim your spoils!`,
+            'info'
+          );
+        }
       } else {
         this.notifyPlayer?.(
           victimId,
@@ -701,6 +758,7 @@ export class CombatSystem {
 
     combat.alive = true;
     combat.respawnAt = 0;
+    combat.lastCombatAt = 0;
     combat.statuses = [];
     combat.hp = combat.maxHp;
     combat.energy = combat.maxEnergy;

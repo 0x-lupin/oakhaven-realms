@@ -296,6 +296,8 @@ export class EntityRenderer {
       const npcBuilt = this.assetManager.createNpcRig(ent);
       root = npcBuilt.root;
       rig = npcBuilt.rig;
+    } else if (ent.kind === 'lootbag') {
+      root = this.assetManager.createLootBagModel(ent);
     } else if (ent.kind === 'projectile') {
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(Math.max(0.22, (ent.radius || 0.6) * 0.42), 0),
@@ -367,6 +369,12 @@ export class EntityRenderer {
       rec.labelEl.innerHTML = `
         <div class="np-role">${this._escape(ent.title || ent.role)}</div>
         <div class="np-title npc">${this._escape(ent.name)}</div>
+      `;
+    } else if (ent.kind === 'lootbag') {
+      const meta = `${ent.silver || 0} Ag • ${ent.itemCount || 0} items`;
+      rec.labelEl.innerHTML = `
+        <div class="np-role">${this._escape(meta)}</div>
+        <div class="np-title npc">${this._escape(ent.name || 'Loot Bag')}</div>
       `;
     } else if (ent.kind === 'node') {
       if ((ent.charges || 0) <= 0) {
@@ -549,7 +557,7 @@ export class EntityRenderer {
     let bestD = maxDist;
     for (const rec of this.actors.values()) {
       if (rec.id === this.localPlayerId) continue;
-      if (rec.kind !== 'node' && rec.kind !== 'npc') continue;
+      if (rec.kind !== 'node' && rec.kind !== 'npc' && rec.kind !== 'lootbag') continue;
       if (rec.kind === 'node' && (rec.data.charges || 0) <= 0) continue;
       const d = distance2D(localPos.x, localPos.z, rec.root.position.x, rec.root.position.z);
       if (d <= bestD) {
@@ -735,6 +743,8 @@ export class EntityRenderer {
         ? 3.7
         : rec.data?.mounted
         ? 2.85
+        : rec.kind === 'lootbag'
+        ? 1.35
         : rec.kind === 'node'
         ? 2.35
         : 2.15;

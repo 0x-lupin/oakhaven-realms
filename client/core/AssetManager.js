@@ -849,4 +849,95 @@ export class AssetManager {
 
     return { root: group, rig };
   }
+
+  /**
+   * Procedural tied leather LootBag pouch (with optional `/assets/models/loot_bag.glb` drop-in).
+   */
+  createLootBagModel(bagData = {}) {
+    const group = new THREE.Group();
+    const sackMat = this.mat('#7d5432', { roughness: 0.88 });
+    const tieMat = this.mat('#3d2817', { roughness: 0.8 });
+    const gleamMat = this.mat('#f2c14e', { roughness: 0.25, metalness: 0.7, emissive: '#c48f1f' });
+
+    const body = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), sackMat);
+    body.position.y = 0.34;
+    body.scale.set(1.15, 0.85, 1.05);
+    body.castShadow = true;
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.22, 6), tieMat);
+    neck.position.y = 0.68;
+    neck.castShadow = true;
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.14, 0.14, 6), sackMat);
+    collar.position.y = 0.8;
+
+    const gleam = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), gleamMat);
+    gleam.position.set(0, 1.05, 0);
+
+    group.add(body, neck, collar, gleam);
+    this._tryUpgradeWithGlb(bagData.modelId || 'loot_bag', group);
+    return group;
+  }
+
+  /**
+   * Procedural stone/timber travel gate arch for physical zone portals & Caravan Gates.
+   */
+  createPortalArchModel(portalData = {}) {
+    const group = new THREE.Group();
+    const accentColor = portalData.color || '#8c6239';
+    const stoneMat = this.mat('#5d5852', { roughness: 0.88 });
+    const accentMat = this.mat(accentColor, {
+      roughness: 0.35,
+      metalness: 0.25,
+      emissive: accentColor,
+    });
+
+    const span = portalData.allowsCargo ? 2.4 : 1.7;
+    const height = portalData.allowsCargo ? 4.0 : 3.6;
+
+    for (const side of [-1, 1]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.75, height, 0.75), stoneMat);
+      pillar.position.set(side * span, height * 0.5, 0);
+      pillar.castShadow = true;
+      pillar.receiveShadow = true;
+      group.add(pillar);
+    }
+
+    const lintel = new THREE.Mesh(
+      new THREE.BoxGeometry(span * 2 + 1.1, 0.65, 0.9),
+      stoneMat
+    );
+    lintel.position.set(0, height + 0.2, 0);
+    lintel.castShadow = true;
+    group.add(lintel);
+
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(span * 1.6, 0.35, 0.2),
+      accentMat
+    );
+    banner.position.set(0, height - 0.35, 0);
+    group.add(banner);
+
+    const rune = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 0),
+      accentMat
+    );
+    rune.position.set(0, height + 0.9, 0);
+    group.add(rune);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(1.2, span - 0.5), span, 20),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(accentColor),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.45,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    group.add(ring);
+
+    return group;
+  }
 }

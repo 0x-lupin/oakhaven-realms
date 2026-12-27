@@ -13,6 +13,7 @@ import { CraftingSystem } from './systems/CraftingSystem.js';
 import { EconomySystem } from './systems/EconomySystem.js';
 import { EquipmentSystem } from './systems/EquipmentSystem.js';
 import { GatheringSystem } from './systems/GatheringSystem.js';
+import { LootSystem } from './systems/LootSystem.js';
 import { MovementSystem } from './systems/MovementSystem.js';
 import { PartySystem } from './systems/PartySystem.js';
 import { loadRegistryHub } from './world/DataLoader.js';
@@ -31,6 +32,7 @@ export async function startServer({
   tickRate = 20,
   snapshotRate = 10,
   persistPath = undefined,
+  adminConfig = {},
 } = {}) {
   const registry = await loadRegistryHub();
   const ecs = new ECSWorld();
@@ -45,7 +47,9 @@ export async function startServer({
   zoneManager.initZones();
 
   let networkManager = null;
-  const httpBridge = new HttpPollingBridge();
+  const httpBridge = new HttpPollingBridge({
+    maxBatchSize: registry.gameplay?.rateLimits?.maxBatchSize ?? 64,
+  });
 
   const staticHandler = createStaticHandler({
     httpBridge,
@@ -67,6 +71,7 @@ export async function startServer({
     zoneManager,
     persistence,
     events,
+    adminConfig,
   });
 
   const notifyPlayer = (pid, msg, tone) => networkManager.notifyPlayer(pid, msg, tone);
@@ -74,13 +79,21 @@ export async function startServer({
   const syncPrivateState = (pid) => networkManager.syncPrivateState(pid);
   const broadcastToZone = (zId, type, payload) => networkManager.broadcastToZone(zId, type, payload);
 
-  const partySystem = new PartySystem({ ecs, sendToPlayer, notifyPlayer });
+  const partySystem = new PartySystem({ ecs, registry, events, sendToPlayer, notifyPlayer });
   const equipmentSystem = new EquipmentSystem({
     ecs,
     registry,
     zoneManager,
     events,
     notifyPlayer,
+  });
+  const lootSystem = new LootSystem({
+    ecs,
+    registry,
+    equipmentSystem,
+    partySystem,
+    notifyPlayer,
+    syncPrivateState,
   });
   const movementSystem = new MovementSystem({ ecs, zoneManager });
   const gatheringSystem = new GatheringSystem({
@@ -99,6 +112,7 @@ export async function startServer({
     notifyPlayer,
     syncPrivateState,
     partySystem,
+    lootSystem,
   });
   const craftingSystem = new CraftingSystem({
     ecs,
@@ -111,6 +125,7 @@ export async function startServer({
   const economySystem = new EconomySystem({
     ecs,
     registry,
+    events,
     notifyPlayer,
     sendToPlayer,
     syncPrivateState,
@@ -131,6 +146,7 @@ export async function startServer({
     economy: economySystem,
     party: partySystem,
     ai: aiSystem,
+    loot: lootSystem,
   });
 
   const tickIntervalMs = Math.round(1000 / tickRate);
@@ -148,6 +164,9 @@ export async function startServer({
     gatheringSystem.update(now);
     aiSystem.update(dt, now);
     combatSystem.update(dt, now);
+    lootSystem.update(now);
+    economySystem.update(now);
+    partySystem.update(now);
     events.flush();
 
     if (tickCount % snapEveryTicks === 0) {

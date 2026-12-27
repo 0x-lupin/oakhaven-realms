@@ -57,9 +57,10 @@ class HttpBridgeConnection extends EventEmitter {
 }
 
 export class HttpPollingBridge {
-  constructor({ sessionTimeoutMs = 25000 } = {}) {
+  constructor({ sessionTimeoutMs = 25000, maxBatchSize = 64 } = {}) {
     /** @type {Map<string, HttpBridgeConnection>} */
     this.sessions = new Map();
+    this.maxBatchSize = maxBatchSize;
     this._onConnection = null;
 
     this._sweepTimer = setInterval(() => {
@@ -104,6 +105,13 @@ export class HttpPollingBridge {
         bodyObj = { sid, packets };
       }
 
+      const incoming = Array.isArray(bodyObj?.packets) ? bodyObj.packets : [];
+      if (incoming.length > 256) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Too many packets in batch' }));
+        return;
+      }
+
       let sid = typeof bodyObj?.sid === 'string' && bodyObj.sid.length >= 6 ? bodyObj.sid : null;
       let conn = sid ? this.sessions.get(sid) : null;
 
@@ -114,11 +122,13 @@ export class HttpPollingBridge {
         this._onConnection?.(conn);
       }
 
-      const incoming = Array.isArray(bodyObj?.packets) ? bodyObj.packets : [];
-      for (const rawPkt of incoming) {
+      const limit = Math.min(incoming.length, this.maxBatchSize);
+      for (let i = 0; i < limit; i++) {
+        const rawPkt = incoming[i];
         if (typeof rawPkt === 'string') {
           conn.receiveClientPacket(rawPkt);
         }
+        if (!conn.isOpen) break;
       }
 
       const outgoing = conn.flushOutbox();

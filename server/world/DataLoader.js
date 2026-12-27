@@ -16,7 +16,7 @@ async function readJson(filename) {
  * Load all shared/data/*.json files into a validated immutable RegistryHub.
  */
 export async function loadRegistryHub() {
-  const [items, skills, nodes, recipes, mobs, npcs, zones] = await Promise.all([
+  const [items, skills, nodes, recipes, mobs, npcs, zones, gameplay] = await Promise.all([
     readJson('items.json'),
     readJson('skills.json'),
     readJson('nodes.json'),
@@ -24,9 +24,10 @@ export async function loadRegistryHub() {
     readJson('mobs.json'),
     readJson('npcs.json'),
     readJson('zones.json'),
+    readJson('gameplay.json'),
   ]);
 
   const hub = new RegistryHub();
-  hub.hydrate({ items, skills, nodes, recipes, mobs, npcs, zones });
+  hub.hydrate({ items, skills, nodes, recipes, mobs, npcs, zones, gameplay });
   return hub;
 }

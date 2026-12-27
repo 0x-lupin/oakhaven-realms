@@ -74,6 +74,96 @@ export class DataRegistry {
   }
 }
 
+const DEFAULT_GAMEPLAY_CONFIG = Object.freeze({
+  inventory: {
+    maxSlots: 32,
+    maxBankSlots: 96,
+    noteUnitWeight: 0.01,
+    consumableCooldownMs: 3000,
+  },
+  combat: {
+    combatLockMs: 6000,
+    outOfCombatRegenDelayMs: 5500,
+    playerRespawnMs: 3500,
+    dashStopOffset: 1.25,
+    dashSubstepDist: 0.4,
+    dashHitGraceRange: 2.6,
+    partyShareRadius: 26,
+    partyXpShareFactor: 0.75,
+  },
+  deathRules: {
+    safe: { silverDropFraction: 0, inventoryDropFraction: 0, minStackDrop: 0, dropEquipped: false },
+    knockdown: { silverDropFraction: 0, inventoryDropFraction: 0, minStackDrop: 0, dropEquipped: false },
+    partial_loot: { silverDropFraction: 0.15, inventoryDropFraction: 0.25, minStackDrop: 1, dropEquipped: false },
+    full_loot: { silverDropFraction: 1.0, inventoryDropFraction: 1.0, minStackDrop: 1, dropEquipped: true },
+  },
+  lootBag: {
+    ownerPriorityMs: 20000,
+    despawnMs: 120000,
+    interactRange: 4.2,
+  },
+  trade: {
+    maxDistance: 10,
+    requestExpiryMs: 30000,
+    disallowedCategories: ['cargo'],
+  },
+  party: {
+    maxMembers: 5,
+    inviteExpiryMs: 45000,
+    difficulties: {
+      normal: { hpMultiplier: 1.0, attackMultiplier: 1.0, telegraphMultiplier: 1.0, xpMultiplier: 1.0, lootQtyMultiplier: 1 },
+      heroic: { hpMultiplier: 1.45, attackMultiplier: 1.45, telegraphMultiplier: 1.45, xpMultiplier: 1.8, lootQtyMultiplier: 2 },
+    },
+  },
+  travel: {
+    portalInteractRadius: 4.8,
+    requireGateWithCargo: true,
+  },
+  rateLimits: {
+    input: { capacity: 180, refillPerSec: 130 },
+    actions: { capacity: 30, refillPerSec: 15 },
+    chat: { capacity: 5, refillPerSec: 1.0 },
+    maxBatchSize: 64,
+    maxStrikes: 25,
+    strikeDecayPerSec: 2,
+    warnThrottleMs: 2000,
+  },
+  worldEvents: {
+    siege: {
+      defaultRulesPatch: {
+        pvpMode: 'siege',
+        deathRule: 'partial_loot',
+        ipSoftCap: 950,
+        ipExcessKept: 0.25,
+        allowCosmeticOverrides: false,
+        allowMounts: false,
+      },
+    },
+  },
+});
+
+function mergeDeep(base, override) {
+  if (!override || typeof override !== 'object' || Array.isArray(override)) {
+    return structuredClone(base);
+  }
+  const out = structuredClone(base);
+  for (const [key, val] of Object.entries(override)) {
+    if (
+      val &&
+      typeof val === 'object' &&
+      !Array.isArray(val) &&
+      out[key] &&
+      typeof out[key] === 'object' &&
+      !Array.isArray(out[key])
+    ) {
+      out[key] = mergeDeep(out[key], val);
+    } else {
+      out[key] = structuredClone(val);
+    }
+  }
+  return out;
+}
+
 export class RegistryHub {
   constructor() {
     this.items = new DataRegistry('items', ['id', 'name', 'category']);
@@ -83,12 +173,13 @@ export class RegistryHub {
     this.mobs = new DataRegistry('mobs', ['id', 'name', 'maxHp', 'attackPower']);
     this.npcs = new DataRegistry('npcs', ['id', 'name', 'role']);
     this.zones = new DataRegistry('zones', ['id', 'name', 'bounds', 'rules']);
+    this.gameplay = deepFreeze(structuredClone(DEFAULT_GAMEPLAY_CONFIG));
   }
 
   /**
    * Hydrate all registries at once and validate foreign-key relationships across JSON files.
    */
-  hydrate({ items, skills, nodes, recipes, mobs, npcs, zones }) {
+  hydrate({ items, skills, nodes, recipes, mobs, npcs, zones, gameplay = null }) {
     this.skills.load(skills);
     this.items.load(items);
     this.nodes.load(nodes);
@@ -96,6 +187,9 @@ export class RegistryHub {
     this.mobs.load(mobs);
     this.npcs.load(npcs);
     this.zones.load(zones);
+    if (gameplay && typeof gameplay === 'object') {
+      this.gameplay = deepFreeze(mergeDeep(DEFAULT_GAMEPLAY_CONFIG, gameplay));
+    }
     this.validateCrossReferences();
     return this;
   }
@@ -154,6 +248,24 @@ export class RegistryHub {
           throw new Error(`[RegistryHub] Zone "${zone.id}" spawns unknown npc "${spawn.npcId}"`);
         }
       }
+      for (const portal of zone.portals || []) {
+        if (!portal?.targetZoneId || !this.zones.has(portal.targetZoneId)) {
+          throw new Error(
+            `[RegistryHub] Zone "${zone.id}" portal "${portal?.id || 'unknown'}" targets unknown zone "${portal?.targetZoneId}"`
+          );
+        }
+      }
+    }
+
+    const gp = this.gameplay;
+    if (!gp || !(gp.inventory?.maxSlots > 0)) {
+      throw new Error('[RegistryHub] Invalid gameplay.inventory.maxSlots');
+    }
+    if (!(gp.party?.maxMembers > 0)) {
+      throw new Error('[RegistryHub] Invalid gameplay.party.maxMembers');
+    }
+    if (!gp.party?.difficulties?.normal || !gp.party?.difficulties?.heroic) {
+      throw new Error('[RegistryHub] Missing normal/heroic difficulty definitions in gameplay.party.difficulties');
     }
   }
 }
