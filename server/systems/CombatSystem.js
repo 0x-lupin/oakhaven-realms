@@ -22,6 +22,7 @@ export class CombatSystem {
     notifyPlayer,
     syncPrivateState,
     partySystem,
+    guildSystem = null,
     lootSystem = null,
   }) {
     this.ecs = ecs;
@@ -32,6 +33,7 @@ export class CombatSystem {
     this.notifyPlayer = notifyPlayer;
     this.syncPrivateState = syncPrivateState;
     this.partySystem = partySystem;
+    this.guildSystem = guildSystem;
     this.lootSystem = lootSystem;
     /** @type {Array<any>} */
     this._telegraphs = [];
@@ -60,14 +62,25 @@ export class CombatSystem {
     const aIsMob = this.ecs.hasComponents(attackerId, ['Mob']);
     const dIsMob = this.ecs.hasComponents(defenderId, ['Mob']);
 
-    // Mob <-> Player is always valid PvE
-    if ((aIsPlayer && dIsMob) || (aIsMob && dIsPlayer)) return true;
+    // Mob <-> Player is always valid PvE unless the player is currently stealthed
+    if (aIsMob && dIsPlayer) {
+      if ((dCombat.statuses || []).some((s) => s.kind === 'stealth')) return false;
+      return true;
+    }
+    if (aIsPlayer && dIsMob) return true;
 
-    // Player <-> Player obeys live composable zoneRules.pvpMode and party membership
+    // Player <-> Player obeys live composable zoneRules.pvpMode, party, and guild siege alliance
     if (aIsPlayer && dIsPlayer) {
       if (this.partySystem?.areInSameParty(attackerId, defenderId)) return false;
       const rules = this.zoneManager.getZoneRules(aTf.zoneId);
       const mode = rules.pvpMode || 'safe';
+      if (
+        mode === 'siege' &&
+        this.registry.gameplay?.guild?.siegeFriendlyFire === false &&
+        this.guildSystem?.areInSameGuild(attackerId, defenderId)
+      ) {
+        return false;
+      }
       if (mode === 'arena' || mode === 'open' || mode === 'siege') return true;
       if (mode === 'flagged') {
         const pA = this.ecs.getComponent(attackerId, 'Player');
@@ -515,6 +528,9 @@ export class CombatSystem {
     if (sourceId !== targetId && this.canAttack(sourceId, targetId)) {
       sCombat.lastCombatAt = now;
       tCombat.lastCombatAt = now;
+      if ((sCombat.statuses || []).some((s) => s.kind === 'stealth')) {
+        sCombat.statuses = sCombat.statuses.filter((s) => s.kind !== 'stealth');
+      }
     }
 
     const isPvP =
@@ -523,7 +539,7 @@ export class CombatSystem {
 
     for (const eff of skill.effects || []) {
       if (eff.type === 'damage') {
-        const dmg = computeDamage({
+        let dmg = computeDamage({
           basePower: sCombat.attackPower,
           skillPower: eff.power || 0,
           damageScale: eff.damageScale ?? 1.0,
@@ -531,7 +547,16 @@ export class CombatSystem {
           defenderArmor: this._getEffectiveArmor(tCombat),
           isPvP,
         });
-        this._dealDamage(sourceId, targetId, dmg, skill.id, now);
+        let isExecute = false;
+        if (
+          eff.executeThreshold &&
+          tCombat.maxHp > 0 &&
+          tCombat.hp / tCombat.maxHp <= eff.executeThreshold
+        ) {
+          dmg = Math.round(dmg * (eff.executeMult || 1.5));
+          isExecute = true;
+        }
+        this._dealDamage(sourceId, targetId, dmg, skill.id, now, false, isExecute);
         if (!tCombat.alive) break;
       } else if (eff.type === 'heal') {
         const recipientId = eff.target === 'self' ? sourceId : targetId;
@@ -587,12 +612,20 @@ export class CombatSystem {
         }
       }
     }
+
+    if (targetId !== sourceId && this.ecs.hasComponents(targetId, ['Player'])) {
+      this.syncPrivateState?.(targetId);
+    }
   }
 
-  _dealDamage(sourceId, targetId, amount, label, now, isDot = false) {
+  _dealDamage(sourceId, targetId, amount, label, now, isDot = false, isCrit = false) {
     const tCombat = this.ecs.getComponent(targetId, 'CombatState');
     const tTf = this.ecs.getComponent(targetId, 'Transform');
     if (!tCombat || !tCombat.alive || !tTf) return;
+
+    if ((tCombat.statuses || []).some((s) => s.kind === 'stealth')) {
+      tCombat.statuses = tCombat.statuses.filter((s) => s.kind !== 'stealth');
+    }
 
     const mob = this.ecs.getComponent(targetId, 'Mob');
     if (mob?.isDummy) {
@@ -618,6 +651,7 @@ export class CombatSystem {
       sourceId,
       targetId,
       amount,
+      crit: isCrit,
       skillId: label,
     });
 

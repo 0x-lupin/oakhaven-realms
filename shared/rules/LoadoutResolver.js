@@ -10,6 +10,8 @@ import {
   BASE_MOVE_SPEED,
   computeCarryCapacity,
   computeEffectiveIp,
+  getBaseItemId,
+  getItemQuality,
 } from './Formulas.js';
 
 export const EQUIP_SLOTS = Object.freeze([
@@ -54,7 +56,7 @@ export function createEmptyCosmetics() {
 }
 
 /**
- * Compute full loadout stats, skills, lockouts, carry capacity, and 3D visual descriptor.
+ * Compute full loadout stats, skills, lockouts, carry capacity, quality bonuses, and 3D visual descriptor.
  */
 export function resolveLoadout({
   equipment = {},
@@ -64,16 +66,26 @@ export function resolveLoadout({
   registry,
 }) {
   const itemsReg = registry.items;
+  const qualityMap = registry.gameplay?.crafting?.qualities || {};
   const equippedItems = {};
+  const equippedQualities = {};
   for (const slot of EQUIP_SLOTS) {
-    const id = equipment[slot];
-    equippedItems[slot] = id ? itemsReg.get(id) : null;
+    const rawId = equipment[slot];
+    const baseId = rawId ? getBaseItemId(rawId) : null;
+    equippedItems[slot] = baseId ? itemsReg.get(baseId) : null;
+    equippedQualities[slot] = rawId ? getItemQuality(rawId) : 'normal';
   }
+
+  const getQualityDef = (slot) => {
+    const q = equippedQualities[slot] || 'normal';
+    return qualityMap[q] || { ipBonus: 0, statMult: 1.0 };
+  };
 
   const mainHandItem = equippedItems.mainHand;
   const offHandLocked = Boolean(mainHandItem?.twoHanded);
   if (offHandLocked) {
     equippedItems.offHand = null;
+    equippedQualities.offHand = 'normal';
   }
 
   const canMount = zoneRules?.allowMounts !== false && Boolean(equippedItems.mount);
@@ -93,10 +105,13 @@ export function resolveLoadout({
     const item = equippedItems[slot];
     if (!item) continue;
     const stats = item.stats || {};
-    bonusHp += stats.maxHp || 0;
-    bonusEnergy += stats.maxEnergy || 0;
-    attackPower += stats.attackPower || 0;
-    armor += stats.armor || 0;
+    const qDef = getQualityDef(slot);
+    const statMult = Number(qDef.statMult) || 1.0;
+
+    bonusHp += Math.round((stats.maxHp || 0) * statMult);
+    bonusEnergy += Math.round((stats.maxEnergy || 0) * statMult);
+    attackPower += Math.round((stats.attackPower || 0) * statMult);
+    armor += Math.round((stats.armor || 0) * statMult);
 
     // Mount active speed only applies while mounted; boots/armor speed applies while unmounted or always
     if (slot === 'mount') {
@@ -104,18 +119,18 @@ export function resolveLoadout({
       activeCarryBonus += item.activeCarryCapacity || 0;
       if (isMounted) {
         moveSpeedBonus += stats.moveSpeedBonus || 0;
-        armor += stats.mountedArmor || 0;
+        armor += Math.round((stats.mountedArmor || 0) * statMult);
       }
     } else {
       moveSpeedBonus += stats.moveSpeedBonus || 0;
-      passiveCarryBonus += item.passiveCarryCapacity || 0;
+      passiveCarryBonus += Math.round((item.passiveCarryCapacity || 0) * statMult);
       activeCarryBonus += item.activeCarryCapacity || 0;
     }
 
     if (item.toolType && item.gatherSpeedBonus) {
       gatherBonuses[item.toolType] = Math.max(
         gatherBonuses[item.toolType] || 0,
-        item.gatherSpeedBonus
+        Number((item.gatherSpeedBonus * statMult).toFixed(3))
       );
       toolTiers[item.toolType] = Math.max(toolTiers[item.toolType] || 0, item.tier || 1);
     }
@@ -126,12 +141,14 @@ export function resolveLoadout({
   let ipCount = 0;
   for (const slot of COMBAT_IP_SLOTS) {
     if (slot === 'offHand' && offHandLocked && mainHandItem) {
-      ipSum += mainHandItem.itemPower || 500;
+      const mainQ = getQualityDef('mainHand');
+      ipSum += (mainHandItem.itemPower || 500) + (mainQ.ipBonus || 0);
       ipCount++;
       continue;
     }
     const item = equippedItems[slot];
-    ipSum += item ? item.itemPower || 500 : 400;
+    const qDef = getQualityDef(slot);
+    ipSum += item ? (item.itemPower || 500) + (qDef.ipBonus || 0) : 400;
     ipCount++;
   }
   const rawIp = Math.round(ipSum / Math.max(1, ipCount));
@@ -153,7 +170,9 @@ export function resolveLoadout({
   // Cosmetic overrides automatically strip in competitive PvP zones where allowCosmeticOverrides === false
   const allowCosmetics = zoneRules?.allowCosmeticOverrides !== false;
   const activeSkinItem =
-    allowCosmetics && cosmetics?.outfitSkin ? itemsReg.get(cosmetics.outfitSkin) : null;
+    allowCosmetics && cosmetics?.outfitSkin
+      ? itemsReg.get(getBaseItemId(cosmetics.outfitSkin))
+      : null;
 
   const appearance = {
     skinUsed: activeSkinItem ? activeSkinItem.id : null,
@@ -187,6 +206,7 @@ export function resolveLoadout({
     isMounted,
     rawIp,
     effectiveIp,
+    equippedQualities,
     maxHp: BASE_MAX_HP + bonusHp,
     maxEnergy: BASE_MAX_ENERGY + bonusEnergy,
     attackPower,

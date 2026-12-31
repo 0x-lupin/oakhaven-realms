@@ -19,6 +19,11 @@ export class CameraController {
     this._focusPos = new THREE.Vector3(0, 1.35, 0);
     this._desiredCamPos = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
+    this._shakeTrauma = 0;
+  }
+
+  addShake(amount = 0.22) {
+    this._shakeTrauma = Math.min(1, this._shakeTrauma + Math.max(0, Number(amount) || 0));
   }
 
   rotate(deltaYaw, deltaPitch) {
@@ -69,8 +74,21 @@ export class CameraController {
       Math.min(1, smooth * 1.4)
     );
 
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this._shakeTrauma > 0.001) {
+      const mag = this._shakeTrauma * this._shakeTrauma * 0.28;
+      shakeX = (Math.random() - 0.5) * 2 * mag;
+      shakeY = (Math.random() - 0.5) * 2 * mag;
+      this._shakeTrauma = Math.max(0, this._shakeTrauma - dt * 2.8);
+    }
+
     if (this.isFirstPerson) {
-      this.camera.position.copy(this._focusPos);
+      this.camera.position.set(
+        this._focusPos.x + shakeX * 0.4,
+        this._focusPos.y + shakeY * 0.4,
+        this._focusPos.z
+      );
       const lookDist = 10;
       const cosP = Math.cos(-this.pitch);
       this._lookTarget.set(
@@ -83,8 +101,8 @@ export class CameraController {
       const horiz = this.distance * Math.cos(this.pitch);
       const vert = this.distance * Math.sin(this.pitch);
       this._desiredCamPos.set(
-        this._focusPos.x + Math.sin(this.yaw) * horiz,
-        Math.max(0.45, this._focusPos.y + vert),
+        this._focusPos.x + Math.sin(this.yaw) * horiz + shakeX,
+        Math.max(0.45, this._focusPos.y + vert + shakeY),
         this._focusPos.z + Math.cos(this.yaw) * horiz
       );
       this.camera.position.copy(this._desiredCamPos);

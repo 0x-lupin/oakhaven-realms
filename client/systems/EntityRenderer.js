@@ -344,16 +344,28 @@ export class EntityRenderer {
       appearanceKey: ent.kind === 'player' ? JSON.stringify(ent.appearance || {}) : '',
       animPhase: Math.random() * 6.28,
       attackPulse: 0,
+      hitFlash: 0,
     };
   }
 
   _updateLabelContent(rec, ent) {
     if (!rec.labelEl) return;
     if (ent.kind === 'player') {
+      const isStealthed = (ent.statuses || []).includes('stealth');
+      const isRemoteStealthed = isStealthed && ent.id !== this.localPlayerId;
+      rec.root.visible = !isRemoteStealthed && !(ent.id === this.localPlayerId && this.isFirstPerson);
+      if (isRemoteStealthed) {
+        rec.labelEl.innerHTML = '';
+        return;
+      }
       const pct = Math.max(0, Math.min(100, Math.round((ent.hp / Math.max(1, ent.maxHp)) * 100)));
       const flagBadge = ent.pvpFlagged ? '<span class="np-tag hostile">PVP</span>' : '';
+      const guildBadge = ent.guildTag
+        ? `<span class="np-tag guild">[${this._escape(ent.guildTag)}]</span>`
+        : '';
+      const stealthBadge = isStealthed ? '<span class="np-tag">STEALTH</span>' : '';
       rec.labelEl.innerHTML = `
-        <div class="np-title">${flagBadge}${this._escape(ent.name)} <span class="np-ip">${ent.ip} IP</span></div>
+        <div class="np-title">${flagBadge}${guildBadge}${stealthBadge}${this._escape(ent.name)} <span class="np-ip">${ent.ip} IP</span></div>
         <div class="np-bar"><span style="width:${pct}%"></span></div>
       `;
     } else if (ent.kind === 'mob') {
@@ -441,18 +453,23 @@ export class EntityRenderer {
     if (ev.kind === 'damage' || ev.kind === 'dot' || ev.kind === 'heal' || ev.kind === 'text') {
       const target = this.actors.get(ev.targetId);
       if (target) {
+        if (ev.kind === 'damage') {
+          target.hitFlash = 0.18;
+        }
         const text =
           ev.kind === 'text'
             ? ev.label
             : ev.kind === 'heal'
             ? `+${ev.amount}`
+            : ev.crit
+            ? `CRIT -${ev.amount}!`
             : `-${ev.amount}`;
         const cls =
           ev.kind === 'heal'
             ? 'heal'
             : ev.kind === 'dot'
             ? 'dot'
-            : ev.kind === 'text'
+            : ev.kind === 'text' || ev.crit
             ? 'special'
             : 'dmg';
         this.spawnFloatingText(target.root.position.x, target.root.position.z, text, cls);
@@ -647,6 +664,18 @@ export class EntityRenderer {
   _animateActor(rec, dt, velocity) {
     rec.animPhase += dt * (velocity > 0.35 ? 11.5 : 2.6);
     if (rec.attackPulse > 0) rec.attackPulse = Math.max(0, rec.attackPulse - dt);
+    if (rec.hitFlash > 0) {
+      rec.hitFlash = Math.max(0, rec.hitFlash - dt);
+      const baseScale = rec.baseScale || (rec.mobParts ? rec.mobParts.root.scale.x : rec.data?.scale) || 1;
+      if (!rec.baseScale) rec.baseScale = baseScale;
+      const pulse = Math.sin((rec.hitFlash / 0.18) * Math.PI) * 0.12;
+      const targetObj = rec.mobParts ? rec.mobParts.root : rec.rig?.root || rec.root;
+      targetObj.scale.set(baseScale * (1 + pulse), baseScale * (1 - pulse * 0.7), baseScale * (1 + pulse));
+    } else if (rec.baseScale) {
+      const targetObj = rec.mobParts ? rec.mobParts.root : rec.rig?.root || rec.root;
+      targetObj.scale.setScalar(rec.baseScale);
+      rec.baseScale = null;
+    }
 
     const anim = rec.data?.anim || 'idle';
     const isMoving = velocity > 0.3 || anim === 'run';

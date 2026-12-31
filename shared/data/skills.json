@@ -362,5 +362,157 @@
     "effects": [
       { "type": "status", "statusId": "sprint_haste", "kind": "haste", "target": "self", "speedMult": 1.45, "durationMs": 4000, "isPurgeable": true, "isCleanseable": false }
     ]
+  },
+  {
+    "id": "shadow_slash",
+    "name": "Shadow Slash",
+    "hotkeyHint": "Q",
+    "icon": "🗡️",
+    "color": "#9b5de5",
+    "delivery": "melee_arc",
+    "cooldownMs": 1050,
+    "energyCost": 4,
+    "range": 2.8,
+    "arcAngleDeg": 125,
+    "description": "Twin dagger strikes that inflict a bleeding wound over 4 seconds.",
+    "effects": [
+      { "type": "damage", "power": 23, "damageScale": 1.15 },
+      { "type": "status", "statusId": "dagger_bleed", "kind": "dot", "tickDamage": 8, "tickIntervalMs": 1000, "durationMs": 4000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "smoke_vanish",
+    "name": "Smoke Vanish",
+    "hotkeyHint": "W",
+    "icon": "🌫️",
+    "color": "#6c5ce7",
+    "delivery": "self_buff",
+    "cooldownMs": 12000,
+    "energyCost": 14,
+    "range": 0,
+    "description": "Dissolves into shadow stealth for 5 seconds with +35% speed (breaks on attack).",
+    "effects": [
+      { "type": "status", "statusId": "shadow_stealth", "kind": "stealth", "target": "self", "durationMs": 5000, "isPurgeable": true, "isCleanseable": false },
+      { "type": "status", "statusId": "shadow_haste", "kind": "haste", "target": "self", "speedMult": 1.35, "durationMs": 5000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "eviscerate",
+    "name": "Eviscerate",
+    "hotkeyHint": "E",
+    "icon": "💀",
+    "color": "#d63074",
+    "delivery": "homing",
+    "cooldownMs": 8000,
+    "energyCost": 16,
+    "range": 8.5,
+    "dashToTarget": true,
+    "description": "Lunges through shadows to gut a foe; deals +60% execute damage below 40% HP.",
+    "effects": [
+      { "type": "damage", "power": 44, "damageScale": 1.35, "executeThreshold": 0.4, "executeMult": 1.6 }
+    ]
+  },
+  {
+    "id": "thorn_lash",
+    "name": "Thorn Lash",
+    "hotkeyHint": "Q",
+    "icon": "🌱",
+    "color": "#52b788",
+    "delivery": "homing",
+    "cooldownMs": 1400,
+    "energyCost": 5,
+    "range": 14.0,
+    "description": "Snaps a living bramble at a foe, dealing nature damage and slight poison.",
+    "effects": [
+      { "type": "damage", "power": 21, "damageScale": 1.05 },
+      { "type": "status", "statusId": "thorn_poison", "kind": "dot", "tickDamage": 6, "tickIntervalMs": 1000, "durationMs": 3000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "living_bloom",
+    "name": "Living Bloom",
+    "hotkeyHint": "W",
+    "icon": "🌸",
+    "color": "#40d98c",
+    "delivery": "cleanse_aoe",
+    "cooldownMs": 6500,
+    "energyCost": 15,
+    "range": 0,
+    "aoeRadius": 7.5,
+    "description": "Restores health instantly and applies Bloom Heal-over-Time to yourself and nearby party allies.",
+    "effects": [
+      { "type": "heal", "power": 42 },
+      { "type": "status", "statusId": "bloom_hot", "kind": "hot", "tickHeal": 14, "tickIntervalMs": 1000, "durationMs": 5000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "sanctuary_pulse",
+    "name": "Sanctuary Pulse",
+    "hotkeyHint": "E",
+    "icon": "✨",
+    "color": "#74e3b2",
+    "delivery": "cleanse_aoe",
+    "cooldownMs": 13500,
+    "energyCost": 20,
+    "range": 0,
+    "aoeRadius": 8.0,
+    "description": "Cleanses debuffs, heals, and grants +45 Armor to yourself and nearby party allies.",
+    "effects": [
+      { "type": "cleanse" },
+      { "type": "heal", "power": 58 },
+      { "type": "status", "statusId": "sanctuary_ward", "kind": "shield_buff", "armorBonus": 45, "durationMs": 5000, "isPurgeable": true, "isCleanseable": false }
+    ]
+  },
+  {
+    "id": "ice_shard",
+    "name": "Ice Shard",
+    "hotkeyHint": "Q",
+    "icon": "🧊",
+    "color": "#5ce1e6",
+    "delivery": "skillshot",
+    "cooldownMs": 1300,
+    "energyCost": 6,
+    "range": 17.5,
+    "projectileSpeed": 20.0,
+    "projectileRadius": 0.75,
+    "description": "Hurls a razor icicle skillshot that damages and chills the target.",
+    "effects": [
+      { "type": "damage", "power": 28, "damageScale": 1.2 },
+      { "type": "status", "statusId": "shard_chill", "kind": "slow", "speedMult": 0.72, "durationMs": 2500, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "blizzard_zone",
+    "name": "Blizzard Zone",
+    "hotkeyHint": "W",
+    "icon": "🌨️",
+    "color": "#48bfe3",
+    "delivery": "ground_aoe",
+    "cooldownMs": 7800,
+    "energyCost": 16,
+    "range": 15.5,
+    "aoeRadius": 4.2,
+    "castDelayMs": 750,
+    "description": "Summons a freezing hailstorm over a 4.2m zone, dealing frost damage and heavily slowing foes.",
+    "effects": [
+      { "type": "damage", "power": 42, "damageScale": 1.3 },
+      { "type": "status", "statusId": "blizzard_slow", "kind": "slow", "speedMult": 0.5, "durationMs": 4000, "isPurgeable": false, "isCleanseable": true }
+    ]
+  },
+  {
+    "id": "frozen_prison",
+    "name": "Frozen Prison",
+    "hotkeyHint": "E",
+    "icon": "❄️",
+    "color": "#72efdd",
+    "delivery": "homing",
+    "cooldownMs": 10500,
+    "energyCost": 18,
+    "range": 14.0,
+    "description": "Encases an enemy in glacial crystal, dealing burst damage and stunning for 1.8s.",
+    "effects": [
+      { "type": "damage", "power": 38, "damageScale": 1.25 },
+      { "type": "status", "statusId": "glacial_stun", "kind": "stun", "durationMs": 1800, "isPurgeable": false, "isCleanseable": true }
+    ]
   }
 ]

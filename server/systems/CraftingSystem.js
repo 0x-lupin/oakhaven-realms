@@ -3,6 +3,8 @@ import {
   computeCraftingReturnRate,
   distance2D,
   levelFromXp,
+  rollCraftingQuality,
+  withItemQuality,
 } from '../../shared/rules/Formulas.js';
 import {
   addItemToContainer,
@@ -14,17 +16,19 @@ import {
 
 /**
  * Authoritative CraftingSystem.
- * Enforces `stationType` proximity (e.g., Blacksmith Forge, Carpentry Workbench, Campfire)
+ * Enforces `stationType` proximity (e.g., Blacksmith Forge, Carpentry Workbench, Campfire),
+ * rolls data-driven crafting quality tiers (`Normal` -> `Masterpiece`),
  * and calculates Albion-style city Resource Return Rate (RRR) material refunds!
  */
 export class CraftingSystem {
-  constructor({ ecs, registry, zoneManager, events, notifyPlayer, syncPrivateState }) {
+  constructor({ ecs, registry, zoneManager, events, notifyPlayer, syncPrivateState, rng = Math.random }) {
     this.ecs = ecs;
     this.registry = registry;
     this.zoneManager = zoneManager;
     this.events = events;
     this.notifyPlayer = notifyPlayer;
     this.syncPrivateState = syncPrivateState;
+    this._rng = rng;
   }
 
   craft(playerId, { recipeId, count = 1 } = {}) {
@@ -62,9 +66,17 @@ export class CraftingSystem {
     const batches = Math.max(1, Math.min(20, Math.floor(Number(count) || 1)));
     const zoneRules = this.zoneManager.getZoneRules(pTf.zoneId);
     const rrr = computeCraftingReturnRate(zoneRules.craftingBonus || 0);
+    const craftingCfg = this.registry.gameplay?.crafting || null;
+    const outItem = this.registry.items.get(recipe.output.itemId);
+    const qualityCats = craftingCfg?.qualityCategories || ['weapon', 'offhand', 'armor', 'bag', 'tool'];
+    const canRollQuality = Boolean(
+      outItem && !outItem.stackable && qualityCats.includes(outItem.category)
+    );
 
     let craftedCount = 0;
     const refundedTotals = {};
+    const craftedItems = [];
+    const notableQualities = [];
 
     for (let b = 0; b < batches; b++) {
       if (!hasIngredients(inv.slots, recipe.ingredients)) {
@@ -79,10 +91,17 @@ export class CraftingSystem {
         removeItemFromContainer(inv.slots, ing.itemId, ing.qty);
       }
 
+      const rolledQuality = canRollQuality
+        ? rollCraftingQuality(currentLevel, craftingCfg, this._rng)
+        : 'normal';
+      const outputItemId = canRollQuality
+        ? withItemQuality(recipe.output.itemId, rolledQuality)
+        : recipe.output.itemId;
+
       // Add crafted output
       const added = addItemToContainer(
         inv.slots,
-        recipe.output.itemId,
+        outputItemId,
         recipe.output.qty,
         this.registry
       );
@@ -95,12 +114,18 @@ export class CraftingSystem {
         break;
       }
 
+      craftedItems.push({ itemId: outputItemId, quality: rolledQuality, qty: recipe.output.qty });
+      if (rolledQuality !== 'normal') {
+        const qLabel = craftingCfg?.qualities?.[rolledQuality]?.label || rolledQuality;
+        notableQualities.push(qLabel);
+      }
+
       // Albion-style Resource Return Rate (RRR): deterministic integer part + probabilistic remainder
       if (rrr > 0) {
         for (const ing of recipe.ingredients) {
           const expectedReturn = ing.qty * rrr;
           let returned = Math.floor(expectedReturn);
-          if (Math.random() < expectedReturn - returned) {
+          if (this._rng() < expectedReturn - returned) {
             returned += 1;
           }
           if (returned > 0) {
@@ -118,15 +143,18 @@ export class CraftingSystem {
     inv.currentWeight = computeTotalWeight(inv.slots, equip, this.registry);
     const xpRes = grantSkillXp(skills.xp, skillName, (recipe.xp || 25) * craftedCount);
 
-    const outItem = this.registry.items.get(recipe.output.itemId);
     const refundSummary = Object.entries(refundedTotals)
       .map(([id, q]) => `${q}x ${this.registry.items.get(id)?.name || id}`)
       .join(', ');
+    const qualityTag = notableQualities.length ? ` [${notableQualities.join(', ')}!]` : '';
 
     const msg = refundSummary
-      ? `Crafted ${craftedCount * recipe.output.qty}x ${outItem?.name} (RRR refunded: ${refundSummary})`
-      : `Crafted ${craftedCount * recipe.output.qty}x ${outItem?.name}`;
-    this.notifyPlayer?.(playerId, msg, 'success');
+      ? `Crafted ${craftedCount * recipe.output.qty}x ${outItem?.name}${qualityTag} (RRR refunded: ${refundSummary})`
+      : `Crafted ${craftedCount * recipe.output.qty}x ${outItem?.name}${qualityTag}`;
+    const hasHighQuality = craftedItems.some(
+      (ci) => ci.quality === 'excellent' || ci.quality === 'masterpiece'
+    );
+    this.notifyPlayer?.(playerId, msg, hasHighQuality ? 'levelup' : 'success');
 
     if (xpRes.leveledUp) {
       this.notifyPlayer?.(
@@ -140,11 +168,12 @@ export class CraftingSystem {
       playerId,
       recipeId,
       craftedCount,
+      craftedItems,
       refundedTotals,
     });
     this.syncPrivateState?.(playerId);
 
-    return { ok: true, craftedCount, refundedTotals, rrr };
+    return { ok: true, craftedCount, craftedItems, refundedTotals, rrr };
   }
 
   _isNearStation(zoneId, x, z, stationType) {

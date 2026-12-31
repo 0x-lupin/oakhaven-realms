@@ -138,6 +138,83 @@ export function fromNoteItemId(itemId) {
   return isNoteItemId(itemId) ? itemId.slice(5) : itemId;
 }
 
+export const ITEM_QUALITY_ORDER = Object.freeze([
+  'normal',
+  'good',
+  'outstanding',
+  'excellent',
+  'masterpiece',
+]);
+
+/**
+ * Parse canonical encoded item IDs supporting both Bank Notes (`note:<baseId>`)
+ * and Crafting Quality Tiers (`<baseId>@<quality>`, where `normal` omits the suffix).
+ */
+export function parseItemId(itemId) {
+  if (typeof itemId !== 'string' || !itemId) {
+    return { raw: '', noted: false, baseId: '', quality: 'normal' };
+  }
+  const noted = isNoteItemId(itemId);
+  const body = noted ? itemId.slice(5) : itemId;
+  const atIdx = body.indexOf('@');
+  if (atIdx <= 0) {
+    return { raw: itemId, noted, baseId: body, quality: 'normal' };
+  }
+  const baseId = body.slice(0, atIdx);
+  const rawQuality = body.slice(atIdx + 1);
+  const quality = ITEM_QUALITY_ORDER.includes(rawQuality) ? rawQuality : 'normal';
+  return { raw: itemId, noted, baseId, quality };
+}
+
+export function getBaseItemId(itemId) {
+  return parseItemId(itemId).baseId;
+}
+
+export function getItemQuality(itemId) {
+  return parseItemId(itemId).quality;
+}
+
+export function withItemQuality(baseId, quality = 'normal') {
+  const cleanBase = getBaseItemId(baseId);
+  if (!cleanBase) return '';
+  if (!quality || quality === 'normal' || !ITEM_QUALITY_ORDER.includes(quality)) {
+    return cleanBase;
+  }
+  return `${cleanBase}@${quality}`;
+}
+
+/**
+ * Roll crafting item quality weighted by crafter skill level from `gameplay.json -> crafting`.
+ */
+export function rollCraftingQuality(skillLevel = 1, craftingCfg = null, rng = Math.random) {
+  const qualities = craftingCfg?.qualities;
+  if (!qualities || typeof qualities !== 'object') return 'normal';
+  const bonusPerLevel = Math.max(0, Number(craftingCfg.levelWeightBonusPerLevel) || 0.04);
+  const lvlFactor = Math.max(0, (Number(skillLevel) || 1) - 1) * bonusPerLevel;
+
+  const entries = [];
+  let totalWeight = 0;
+  for (let i = 0; i < ITEM_QUALITY_ORDER.length; i++) {
+    const key = ITEM_QUALITY_ORDER[i];
+    const def = qualities[key];
+    if (!def) continue;
+    const baseWeight = Math.max(0, Number(def.weight) || 0);
+    // Higher qualities scale up with crafting level; normal stays constant so high-level crafters beat odds cleanly
+    const adjusted = i === 0 ? baseWeight : baseWeight * (1 + lvlFactor * i);
+    if (adjusted > 0) {
+      entries.push({ key, weight: adjusted });
+      totalWeight += adjusted;
+    }
+  }
+  if (totalWeight <= 0) return 'normal';
+  let pick = Math.max(0, Math.min(0.999999, Number(rng()) || 0)) * totalWeight;
+  for (const e of entries) {
+    pick -= e.weight;
+    if (pick <= 0) return e.key;
+  }
+  return entries[entries.length - 1].key;
+}
+
 /**
  * Resolve circle-vs-circle static obstacle collisions with smooth tangential sliding.
  */

@@ -1,5 +1,5 @@
 import { GameEvents } from '../../shared/core/Protocol.js';
-import { isNoteItemId } from '../../shared/rules/Formulas.js';
+import { getBaseItemId, isNoteItemId } from '../../shared/rules/Formulas.js';
 import { EQUIP_SLOTS, resolveLoadout } from '../../shared/rules/LoadoutResolver.js';
 import {
   addItemToContainer,
@@ -108,7 +108,8 @@ export class EquipmentSystem {
       return { ok: false, reason: 'Un-note bank notes at a City Banker before equipping' };
     }
 
-    const def = this.registry.items.get(slotEntry.itemId);
+    const rawItemId = slotEntry.itemId;
+    const def = this.registry.items.get(getBaseItemId(rawItemId));
     if (!def) return { ok: false, reason: 'Invalid item definition' };
 
     // Handle Consumables cleanly if user clicks them
@@ -123,9 +124,9 @@ export class EquipmentSystem {
       if (previousSkin) {
         addItemToContainer(inv.slots, previousSkin, 1, this.registry);
       }
-      cosmetics.outfitSkin = def.id;
+      cosmetics.outfitSkin = rawItemId;
       this.recomputeLoadout(playerId);
-      return { ok: true, equippedSlot: 'outfitSkin', itemId: def.id };
+      return { ok: true, equippedSlot: 'outfitSkin', itemId: rawItemId };
     }
 
     const targetSlot = def.slot;
@@ -140,7 +141,9 @@ export class EquipmentSystem {
       if (def.twoHanded && equip.offHand) displaced.push(equip.offHand);
     } else if (targetSlot === 'offHand') {
       if (equip.offHand) displaced.push(equip.offHand);
-      const currentMain = equip.mainHand ? this.registry.items.get(equip.mainHand) : null;
+      const currentMain = equip.mainHand
+        ? this.registry.items.get(getBaseItemId(equip.mainHand))
+        : null;
       if (currentMain?.twoHanded) {
         displaced.push(equip.mainHand);
       }
@@ -168,7 +171,9 @@ export class EquipmentSystem {
       equip.offHand = null;
     }
     if (targetSlot === 'offHand') {
-      const currentMain = equip.mainHand ? this.registry.items.get(equip.mainHand) : null;
+      const currentMain = equip.mainHand
+        ? this.registry.items.get(getBaseItemId(equip.mainHand))
+        : null;
       if (currentMain?.twoHanded) {
         equip.mainHand = null;
       }
@@ -178,13 +183,13 @@ export class EquipmentSystem {
       if (mountState) mountState.mounted = false;
     }
 
-    equip[targetSlot] = def.id;
+    equip[targetSlot] = rawItemId;
     for (const oldItemId of displaced) {
       addItemToContainer(inv.slots, oldItemId, 1, this.registry);
     }
 
     this.recomputeLoadout(playerId);
-    return { ok: true, equippedSlot: targetSlot, itemId: def.id };
+    return { ok: true, equippedSlot: targetSlot, itemId: rawItemId };
   }
 
   unequipSlot(playerId, slot) {

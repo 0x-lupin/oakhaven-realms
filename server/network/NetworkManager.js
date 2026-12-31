@@ -6,7 +6,7 @@ import {
   GameEvents,
   ServerMsg,
 } from '../../shared/core/Protocol.js';
-import { distance2D, fromNoteItemId } from '../../shared/rules/Formulas.js';
+import { distance2D, getBaseItemId } from '../../shared/rules/Formulas.js';
 import {
   createEmptyCosmetics,
   createEmptyEquipment,
@@ -115,6 +115,9 @@ export class NetworkManager {
       name: player.name,
       authenticated: Boolean(player.uid),
       isAdmin: Boolean(player.isAdmin),
+      guildId: player.guildId || null,
+      guildTag: player.guildTag || null,
+      guildName: player.guildName || null,
       uid: player.uid || null,
       lastSavedAt: player.lastSavedAt || null,
       zoneId: tf.zoneId,
@@ -303,6 +306,14 @@ export class NetworkManager {
         this.systems.economy?.handleTradeAction(playerId, payload);
         break;
 
+      case ClientMsg.MARKET_ACTION:
+        this.systems.market?.handleAction(playerId, payload);
+        break;
+
+      case ClientMsg.GUILD_ACTION:
+        this.systems.guild?.handleAction(playerId, payload);
+        break;
+
       case ClientMsg.PARTY_ACTION:
         this.systems.party?.handleAction(playerId, payload);
         break;
@@ -354,6 +365,7 @@ export class NetworkManager {
       const saved = await this.persistence.loadPlayer(verified.uid);
       if (saved && !payload.saveCurrent) {
         this._applySavedRecordToPlayer(playerId, session, saved, verified);
+        this.systems.guild?.attachPlayerGuildMetadata(playerId);
         this.notifyPlayer(playerId, `Signed in as ${player.name} — character loaded!`, 'success');
         this.syncPrivateState(playerId);
         return;
@@ -364,6 +376,7 @@ export class NetworkManager {
       }
     }
 
+    this.systems.guild?.attachPlayerGuildMetadata(playerId);
     const savedOk = await this.persistence.savePlayerNow(
       verified.uid,
       this._buildPersistRecord(playerId)
@@ -622,7 +635,9 @@ export class NetworkManager {
       })
     );
 
+    this.systems.guild?.attachPlayerGuildMetadata(playerId);
     this.syncPrivateState(playerId);
+    this.systems.siege?.syncSiegeToPlayer(playerId);
     session.forceKeyframe = true;
     this.broadcastSnapshots(true, session);
 
@@ -686,7 +701,7 @@ export class NetworkManager {
 
     const inv = this.ecs.getComponent(playerId, 'Inventory');
     const hasCargoItem = (inv?.slots || []).some(
-      (s) => s.qty > 0 && this.registry.items.get(fromNoteItemId(s.itemId))?.category === 'cargo'
+      (s) => s.qty > 0 && this.registry.items.get(getBaseItemId(s.itemId))?.category === 'cargo'
     );
     const hasCargo = Boolean(player.caravanContract) || hasCargoItem;
 
@@ -736,6 +751,8 @@ export class NetworkManager {
 
     this.events.emit(GameEvents.PLAYER_ZONE_CHANGED, { playerId, zoneId: nextZone.id });
     this.syncPrivateState(playerId);
+    this.systems.siege?.syncSiegeToPlayer(playerId);
+    this.systems.market?.syncMarketState(playerId, nextZone.id);
     session.lastDigests.clear();
     session.forceKeyframe = true;
     this.broadcastSnapshots(true, session);
@@ -756,37 +773,10 @@ export class NetworkManager {
 
     const tf = this.ecs.getComponent(playerId, 'Transform');
     const targetZone = zoneId && this.registry.zones.has(zoneId) ? zoneId : tf.zoneId;
-    const zoneDef = this.registry.zones.get(targetZone);
-    const current = this.zoneManager.getZoneRules(targetZone);
-
-    const isSiegeActive = current._siegeEventActive === true;
-    if (isSiegeActive) {
-      this.zoneManager.resetZoneRules(targetZone);
-      this.broadcastToZone(targetZone, ServerMsg.CHAT, {
-        sender: 'World Event',
-        text: `Peace restored in ${zoneDef.name}! Normal zone rules active.`,
-        system: true,
-        ts: Date.now(),
-      });
-      return { ok: true, active: false };
+    if (this.systems.siege) {
+      return this.systems.siege.toggleSiege(targetZone);
     }
-
-    const siegeRules =
-      zoneDef?.events?.siege?.rules ||
-      this.registry.gameplay?.worldEvents?.siege?.defaultRulesPatch ||
-      {};
-    const applied = this.zoneManager.setZoneRules(targetZone, {
-      ...siegeRules,
-      craftingBonus: siegeRules.craftingBonus ?? zoneDef.rules.craftingBonus,
-      _siegeEventActive: true,
-    });
-    this.broadcastToZone(targetZone, ServerMsg.CHAT, {
-      sender: 'World Event',
-      text: `CITY SIEGE DECLARED in ${zoneDef.name}! Open PvP, ${applied?.ipSoftCap || 950} IP Cap, Mounts & Cosmetics Disabled!`,
-      system: true,
-      ts: Date.now(),
-    });
-    return { ok: true, active: true };
+    return { ok: false, reason: 'Siege scheduler unavailable' };
   }
 
   _handleChat(playerId, text) {
@@ -859,6 +849,7 @@ export class NetworkManager {
     this.persistence.flush();
     this.systems.economy?.cleanupPlayer(pid);
     this.systems.party?.cleanupPlayer(pid);
+    this.systems.guild?.cleanupPlayer(pid);
     this._playerConn.delete(pid);
     this.ecs.destroyEntity(pid);
     this.events.emit(GameEvents.PLAYER_LEFT, { playerId: pid });
@@ -966,6 +957,8 @@ export class NetworkManager {
         id: eid,
         kind: 'player',
         name: p.name,
+        guildId: p.guildId || null,
+        guildTag: p.guildTag || null,
         x,
         z,
         yaw,

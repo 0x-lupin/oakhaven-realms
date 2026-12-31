@@ -24,6 +24,9 @@ class TestGameClient {
     this.welcome = null;
     this.latestSnapshot = null;
     this.tradeState = null;
+    this.marketState = null;
+    this.guildState = null;
+    this.siegeState = null;
     this.closed = false;
     this._waiters = [];
     this._closeResolvers = [];
@@ -50,6 +53,9 @@ class TestGameClient {
         this.latestSnapshot = pkt.payload;
       }
       if (pkt.type === ServerMsg.TRADE_STATE) this.tradeState = pkt.payload;
+      if (pkt.type === ServerMsg.MARKET_STATE) this.marketState = pkt.payload;
+      if (pkt.type === ServerMsg.GUILD_STATE) this.guildState = pkt.payload;
+      if (pkt.type === ServerMsg.SIEGE_STATE) this.siegeState = pkt.payload;
 
       for (let i = this._waiters.length - 1; i >= 0; i--) {
         const w = this._waiters[i];
@@ -700,7 +706,12 @@ describe('Oakhaven Realms Authoritative Multiplayer Integration Suite', () => {
     const bossCombat = server.ecs.getComponent(bossId, 'CombatState');
     assert.equal(bossCombat.maxHp, 1350);
 
-    // Put boss mid-fight and verify leader cannot toggle difficulty or reset boss HP
+    // Put boss mid-fight with leader inside Obsidian Citadel so AI does not cross-zone leash
+    const bossTf = server.ecs.getComponent(bossId, 'Transform');
+    const leadTf = server.ecs.getComponent(leadId, 'Transform');
+    leadTf.zoneId = 'obsidian_citadel';
+    leadTf.x = bossTf.x + 2.5;
+    leadTf.z = bossTf.z;
     bossCombat.hp = 900;
     bossMob.targetId = leadId;
     bossMob.state = 'chase';
@@ -716,6 +727,7 @@ describe('Oakhaven Realms Authoritative Multiplayer Integration Suite', () => {
     assert.equal(bossCombat.maxHp, 1350);
 
     // Reset boss out of combat -> leader scales to Heroic (1350 * 1.45 = 1958) and back to Normal
+    leadTf.zoneId = 'oakhaven_city';
     bossCombat.hp = bossCombat.maxHp;
     bossMob.targetId = null;
     bossMob.state = 'idle';
@@ -1031,5 +1043,680 @@ describe('Oakhaven Realms Authoritative Multiplayer Integration Suite', () => {
 
     spammer.close();
     listener.close();
+  });
+
+  it('18. Rolls Masterpiece crafting quality tiers, scales loadout IP & stats, and preserves quality across unequip/re-equip', async () => {
+    const crafter = await new TestGameClient(server.port).connect({
+      token: 'tok_qual_18',
+      name: 'ArtisanMaster',
+      zoneId: 'oakhaven_city',
+    });
+
+    const pid = crafter.welcome.playerId;
+    const pTf = server.ecs.getComponent(pid, 'Transform');
+    const inv = server.ecs.getComponent(pid, 'Inventory');
+    const skills = server.ecs.getComponent(pid, 'Skills');
+    skills.xp.crafting = 1500;
+    pTf.x = 6.0;
+    pTf.z = -3.5;
+
+    // Give materials for Nightblade Twin Daggers plus a normal baseline copy
+    inv.slots.push(
+      { itemId: 'sunsteel_bar', qty: 2 },
+      { itemId: 'shadow_shard', qty: 2 },
+      { itemId: 'cured_leather', qty: 1 },
+      { itemId: 'nightblade_daggers', qty: 1 }
+    );
+
+    const origRng = server.craftingSystem._rng;
+    server.craftingSystem._rng = () => 0.999;
+    try {
+      const craftedPromise = crafter.waitFor(
+        ServerMsg.PRIVATE_STATE,
+        (s) => s.inventory.slots.some((sl) => sl.itemId === 'nightblade_daggers@masterpiece')
+      );
+      crafter.send(ClientMsg.CRAFT, { recipeId: 'forge_nightblade_daggers', count: 1 });
+      await craftedPromise;
+    } finally {
+      server.craftingSystem._rng = origRng;
+    }
+
+    // Equip Normal copy first to measure baseline IP & Attack Power
+    const normalEquipped = crafter.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.equipment.mainHand === 'nightblade_daggers'
+    );
+    crafter.send(ClientMsg.EQUIP, { itemId: 'nightblade_daggers' });
+    const baseState = await normalEquipped;
+
+    // Equip Masterpiece copy -> must add +130 IP and ~1.26x weapon Attack Power
+    const mpEquipped = crafter.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.equipment.mainHand === 'nightblade_daggers@masterpiece'
+    );
+    crafter.send(ClientMsg.EQUIP, { itemId: 'nightblade_daggers@masterpiece' });
+    const mpState = await mpEquipped;
+
+    assert.equal(mpState.loadout.equippedQualities.mainHand, 'masterpiece');
+    // Masterpiece adds +130 IP to weapon, averaged across 3 equipped combat slots -> +43 avg rawIp
+    assert.equal(mpState.loadout.rawIp, baseState.loadout.rawIp + Math.round(130 / 3));
+    assert.ok(
+      mpState.loadout.attackPower > baseState.loadout.attackPower,
+      `Expected Masterpiece attackPower (${mpState.loadout.attackPower}) > Normal (${baseState.loadout.attackPower})`
+    );
+
+    // Unequip must preserve @masterpiece suffix in inventory
+    const unequipped = crafter.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) =>
+        s.equipment.mainHand === null &&
+        s.inventory.slots.some((sl) => sl.itemId === 'nightblade_daggers@masterpiece')
+    );
+    crafter.send(ClientMsg.UNEQUIP, { slot: 'mainHand' });
+    await unequipped;
+
+    crafter.close();
+  });
+
+  it('19. Executes T4 weapon skills (Stealth/Execute, Nature Heal, Frost Stun) and full-loot drops in Ashen Wastes', async () => {
+    const rogue = await new TestGameClient(server.port).connect({
+      token: 'tok_t4_rogue_19',
+      name: 'ShadowBlade',
+      zoneId: 'ashen_wastes',
+    });
+    const prey = await new TestGameClient(server.port).connect({
+      token: 'tok_t4_prey_19',
+      name: 'WastesRaider',
+      zoneId: 'ashen_wastes',
+    });
+
+    const rId = rogue.welcome.playerId;
+    const pId = prey.welcome.playerId;
+    const rTf = server.ecs.getComponent(rId, 'Transform');
+    const pTf = server.ecs.getComponent(pId, 'Transform');
+    rTf.x = -20;
+    rTf.z = 16;
+    pTf.x = -18.4;
+    pTf.z = 16;
+
+    const rInv = server.ecs.getComponent(rId, 'Inventory');
+    rInv.slots.push(
+      { itemId: 'nightblade_daggers', qty: 1 },
+      { itemId: 'lifebloom_staff', qty: 1 },
+      { itemId: 'glacial_staff', qty: 1 }
+    );
+
+    // 1. Nightblade Daggers: Smoke Vanish (stealth) + Eviscerate (execute crit below 40% HP)
+    const daggersOn = rogue.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.equipment.mainHand === 'nightblade_daggers'
+    );
+    rogue.send(ClientMsg.EQUIP, { itemId: 'nightblade_daggers' });
+    await daggersOn;
+
+    const stealthed = rogue.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => (s.statuses || []).some((st) => st.kind === 'stealth')
+    );
+    rogue.send(ClientMsg.USE_SKILL, { skillId: 'smoke_vanish' });
+    await stealthed;
+
+    const preyCombat = server.ecs.getComponent(pId, 'CombatState');
+    preyCombat.hp = Math.max(40, Math.floor(preyCombat.maxHp * 0.35));
+
+    const critHit = prey.waitFor(
+      ServerMsg.COMBAT_EVENT,
+      (ev) => ev.kind === 'damage' && ev.targetId === pId && ev.crit === true
+    );
+    rogue.send(ClientMsg.USE_SKILL, { skillId: 'eviscerate', targetId: pId });
+    const critEv = await critHit;
+    assert.equal(critEv.crit, true, 'Eviscerate below 40% HP must trigger execute crit');
+    assert.equal(
+      (server.ecs.getComponent(rId, 'CombatState').statuses || []).some((st) => st.kind === 'stealth'),
+      false,
+      'Attacking must break stealth'
+    );
+
+    // 2. Glacial Staff: Frozen Prison applies stun
+    const glacialOn = rogue.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.equipment.mainHand === 'glacial_staff'
+    );
+    rogue.send(ClientMsg.EQUIP, { itemId: 'glacial_staff' });
+    await glacialOn;
+
+    preyCombat.hp = preyCombat.maxHp;
+    const stunned = prey.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => (s.statuses || []).some((st) => st.kind === 'stun')
+    );
+    rogue.send(ClientMsg.USE_SKILL, { skillId: 'frozen_prison', targetId: pId });
+    await stunned;
+
+    // 3. Lifebloom Staff: Living Bloom heals caster and applies bloom_hot HoT
+    const bloomOn = rogue.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.equipment.mainHand === 'lifebloom_staff'
+    );
+    rogue.send(ClientMsg.EQUIP, { itemId: 'lifebloom_staff' });
+    await bloomOn;
+
+    const rCombat = server.ecs.getComponent(rId, 'CombatState');
+    rCombat.hp = Math.max(20, rCombat.maxHp - 80);
+    const healEv = rogue.waitFor(
+      ServerMsg.COMBAT_EVENT,
+      (ev) => ev.kind === 'heal' && ev.targetId === rId
+    );
+    rogue.send(ClientMsg.USE_SKILL, { skillId: 'living_bloom' });
+    const healed = await healEv;
+    assert.ok(healed.amount > 0);
+    assert.ok(
+      (rCombat.statuses || []).some((st) => st.kind === 'hot'),
+      'Living Bloom must apply bloom_hot HoT'
+    );
+
+    // 4. Full-Loot PvP death in Ashen Wastes drops 100% Silver, inventory, AND equipped gear into LootBag
+    const pInv = server.ecs.getComponent(pId, 'Inventory');
+    pInv.silver = 180;
+    pInv.slots = [{ itemId: 'shadow_shard', qty: 3 }];
+    preyCombat.hp = 5;
+
+    const daggersBack = rogue.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.equipment.mainHand === 'nightblade_daggers'
+    );
+    rogue.send(ClientMsg.EQUIP, { itemId: 'nightblade_daggers' });
+    await daggersBack;
+
+    const bagDropped = rogue.waitFor(
+      ServerMsg.TOAST,
+      (t) => /dropped a Loot Bag/i.test(t.message)
+    );
+    rogue.send(ClientMsg.USE_SKILL, { skillId: 'shadow_slash', aimX: pTf.x, aimZ: pTf.z });
+    await bagDropped;
+
+    const bagId = server.ecs
+      .query(['LootBag', 'Transform'])
+      .find((id) => server.ecs.getComponent(id, 'LootBag').victimId === pId);
+    assert.ok(bagId, 'Expected full-loot LootBag in Ashen Wastes');
+    const bag = server.ecs.getComponent(bagId, 'LootBag');
+    assert.equal(bag.silver, 180, 'Full-loot zone must drop 100% of Silver');
+    assert.equal(pInv.silver, 0);
+    assert.ok(
+      bag.items.some((it) => it.itemId === 'shadow_shard' && it.qty === 3),
+      'Full-loot zone must drop inventory items'
+    );
+    assert.ok(
+      bag.items.some((it) => it.itemId === 'novice_sword'),
+      'Full-loot zone must drop equipped gear into LootBag'
+    );
+    assert.equal(server.ecs.getComponent(pId, 'Equipment').mainHand, null);
+
+    rogue.close();
+    prey.close();
+  });
+
+  it('20. Runs Regional Player Auction House order matching, price-improvement refunds, escrow claim, cancel, and zone isolation', async () => {
+    const seller = await new TestGameClient(server.port).connect({
+      token: 'tok_mkt_seller_20',
+      name: 'MarketSeller',
+      zoneId: 'oakhaven_city',
+    });
+    const buyer = await new TestGameClient(server.port).connect({
+      token: 'tok_mkt_buyer_20',
+      name: 'MarketBuyer',
+      zoneId: 'oakhaven_city',
+    });
+
+    const sId = seller.welcome.playerId;
+    const bId = buyer.welcome.playerId;
+    const sTf = server.ecs.getComponent(sId, 'Transform');
+    const bTf = server.ecs.getComponent(bId, 'Transform');
+    // Stand next to Guildmaster Varek (0, -7.5)
+    sTf.x = 0.5;
+    sTf.z = -6.8;
+    bTf.x = -0.5;
+    bTf.z = -6.8;
+
+    const sInv = server.ecs.getComponent(sId, 'Inventory');
+    const bInv = server.ecs.getComponent(bId, 'Inventory');
+    sInv.silver = 100;
+    sInv.slots.push({ itemId: 'copper_bar', qty: 5 });
+    bInv.silver = 500;
+
+    // 1. Seller lists 5x copper_bar @ 40 Ag
+    const listed = seller.waitFor(
+      ServerMsg.MARKET_STATE,
+      (m) => m.sellOrders.some((o) => o.itemId === 'copper_bar' && o.remainingQty === 5 && o.unitPrice === 40)
+    );
+    seller.send(ClientMsg.MARKET_ACTION, {
+      mode: 'sell_order',
+      itemId: 'copper_bar',
+      qty: 5,
+      unitPrice: 40,
+    });
+    const afterList = await listed;
+    const sellOrder = afterList.sellOrders.find((o) => o.itemId === 'copper_bar' && o.ownerName === 'MarketSeller');
+    assert.ok(sellOrder);
+    assert.equal(sInv.slots.some((sl) => sl.itemId === 'copper_bar'), false, 'Sold items must be escrowed');
+
+    // 2. Buyer bids 3x copper_bar @ 45 Ag -> fills at resting 40 Ag (120 Ag spent, 15 Ag price-improvement refunded)
+    const buyerFilled = buyer.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.inventory.slots.some((sl) => sl.itemId === 'copper_bar' && sl.qty === 3)
+    );
+    buyer.send(ClientMsg.MARKET_ACTION, {
+      mode: 'buy_order',
+      itemId: 'copper_bar',
+      qty: 3,
+      unitPrice: 45,
+    });
+    const buyerState = await buyerFilled;
+    assert.equal(buyerState.inventory.silver, 500 - 120, 'Buyer must receive 15 Ag price-improvement refund');
+
+    // 3. Seller checks Market State -> sees 116 Ag claimable (120 gross - 4% tax = 4 Ag) and 2x remaining
+    const sellerBook = seller.waitFor(
+      ServerMsg.MARKET_STATE,
+      (m) => m.claimable.silver === 116
+    );
+    seller.send(ClientMsg.MARKET_ACTION, { mode: 'list' });
+    const book = await sellerBook;
+    const remOrder = book.myOrders.find((o) => o.id === sellOrder.id);
+    assert.equal(remOrder?.remainingQty, 2);
+
+    // 4. Seller claims 116 Ag escrow
+    const claimed = seller.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.inventory.silver === 216
+    );
+    seller.send(ClientMsg.MARKET_ACTION, { mode: 'claim' });
+    await claimed;
+
+    // 5. Seller cancels remaining 2x copper_bar -> returned to inventory
+    const cancelled = seller.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.inventory.slots.some((sl) => sl.itemId === 'copper_bar' && sl.qty === 2)
+    );
+    seller.send(ClientMsg.MARKET_ACTION, { mode: 'cancel', orderId: sellOrder.id });
+    await cancelled;
+
+    // 6. Regional isolation: Oakhaven listing must not appear in Ashen Wastes order book
+    const oakhavenOnly = seller.waitFor(
+      ServerMsg.MARKET_STATE,
+      (m) => m.sellOrders.some((o) => o.itemId === 'copper_bar' && o.unitPrice === 77)
+    );
+    seller.send(ClientMsg.MARKET_ACTION, {
+      mode: 'sell_order',
+      itemId: 'copper_bar',
+      qty: 1,
+      unitPrice: 77,
+    });
+    const oakState = await oakhavenOnly;
+    const oakOrdId = oakState.myOrders.find((o) => o.unitPrice === 77)?.id;
+
+    const wastesTravel = buyer.waitFor(ServerMsg.PRIVATE_STATE, (s) => s.zoneId === 'ashen_wastes');
+    buyer.send(ClientMsg.CHANGE_ZONE, { zoneId: 'ashen_wastes' });
+    await wastesTravel;
+
+    const wastesBook = buyer.waitFor(ServerMsg.MARKET_STATE, (m) => m.zoneId === 'ashen_wastes');
+    buyer.send(ClientMsg.MARKET_ACTION, { mode: 'list' });
+    const wMarket = await wastesBook;
+    assert.equal(
+      wMarket.sellOrders.some((o) => o.id === oakOrdId),
+      false,
+      'Oakhaven market orders must stay regionally isolated from Ashen Wastes'
+    );
+
+    if (oakOrdId) {
+      seller.send(ClientMsg.MARKET_ACTION, { mode: 'cancel', orderId: oakOrdId });
+    }
+    seller.close();
+    buyer.close();
+  });
+
+  it('21. Manages Guild creation, invite-only membership, role-gated Vault/Treasury, and Siege friendly-fire protection', async () => {
+    const leader = await new TestGameClient(server.port).connect({
+      token: 'tok_gld_lead_21',
+      name: 'GuildLord',
+      zoneId: 'oakhaven_city',
+    });
+    const member = await new TestGameClient(server.port).connect({
+      token: 'tok_gld_mem_21',
+      name: 'GuildScout',
+      zoneId: 'oakhaven_city',
+    });
+    const outsider = await new TestGameClient(server.port).connect({
+      token: 'tok_gld_out_21',
+      name: 'GuildSpy',
+      zoneId: 'oakhaven_city',
+    });
+
+    const lId = leader.welcome.playerId;
+    const mId = member.welcome.playerId;
+    server.ecs.getComponent(lId, 'Inventory').silver = 400;
+
+    // 1. Create Guild (-150 Ag)
+    const created = leader.waitFor(
+      ServerMsg.GUILD_STATE,
+      (g) => g.guild?.tag === 'IRON' && g.guild?.name === 'Iron Vanguard'
+    );
+    leader.send(ClientMsg.GUILD_ACTION, { mode: 'create', name: 'Iron Vanguard', tag: 'IRON' });
+    const createdState = await created;
+    const guildId = createdState.guild.id;
+    assert.equal(server.ecs.getComponent(lId, 'Inventory').silver, 250);
+
+    // 2. Uninvited join is rejected
+    const spyDenied = outsider.waitFor(ServerMsg.TOAST, (t) => /valid guild invite/i.test(t.message));
+    outsider.send(ClientMsg.GUILD_ACTION, { mode: 'join', guildId });
+    await spyDenied;
+
+    // 3. Leader invites Member -> Member joins
+    const invGot = member.waitFor(
+      ServerMsg.GUILD_STATE,
+      (g) => (g.pendingInvites || []).some((i) => i.guildId === guildId)
+    );
+    leader.send(ClientMsg.GUILD_ACTION, { mode: 'invite', targetId: mId });
+    await invGot;
+
+    const joined = leader.waitFor(ServerMsg.GUILD_STATE, (g) => g.guild?.members?.length === 2);
+    member.send(ClientMsg.GUILD_ACTION, { mode: 'join', guildId });
+    const joinedState = await joined;
+    const memberKey = joinedState.guild.members.find((m) => m.name === 'GuildScout')?.accountKey;
+    assert.ok(memberKey);
+
+    // 4. Deposit 100 Ag to Treasury & 2x grilled_trout to Vault
+    const treasDep = leader.waitFor(ServerMsg.GUILD_STATE, (g) => g.guild?.treasurySilver === 100);
+    leader.send(ClientMsg.GUILD_ACTION, { mode: 'treasury_deposit', silver: 100 });
+    await treasDep;
+
+    const vaultDep = leader.waitFor(
+      ServerMsg.GUILD_STATE,
+      (g) => (g.guild?.vaultSlots || []).some((sl) => sl.itemId === 'grilled_trout' && sl.qty === 2)
+    );
+    leader.send(ClientMsg.GUILD_ACTION, { mode: 'vault_deposit', itemId: 'grilled_trout', qty: 2 });
+    await vaultDep;
+
+    // 5. Rank-member cannot withdraw treasury or vault
+    const denyTreas = member.waitFor(ServerMsg.TOAST, (t) => /Leaders and Officers/i.test(t.message));
+    member.send(ClientMsg.GUILD_ACTION, { mode: 'treasury_withdraw', silver: 40 });
+    await denyTreas;
+
+    const denyVault = member.waitFor(ServerMsg.TOAST, (t) => /Leaders and Officers/i.test(t.message));
+    member.send(ClientMsg.GUILD_ACTION, { mode: 'vault_withdraw', itemId: 'grilled_trout', qty: 1 });
+    await denyVault;
+
+    // 6. Promote to officer -> withdrawals succeed
+    const promoted = member.waitFor(
+      ServerMsg.GUILD_STATE,
+      (g) => g.guild?.members?.find((m) => m.accountKey === memberKey)?.role === 'officer'
+    );
+    leader.send(ClientMsg.GUILD_ACTION, { mode: 'promote', targetAccountKey: memberKey });
+    await promoted;
+
+    const treasWithdrawn = member.waitFor(ServerMsg.GUILD_STATE, (g) => g.guild?.treasurySilver === 60);
+    member.send(ClientMsg.GUILD_ACTION, { mode: 'treasury_withdraw', silver: 40 });
+    await treasWithdrawn;
+
+    const vaultWithdrawn = member.waitFor(
+      ServerMsg.GUILD_STATE,
+      (g) => (g.guild?.vaultSlots || []).some((sl) => sl.itemId === 'grilled_trout' && sl.qty === 1)
+    );
+    member.send(ClientMsg.GUILD_ACTION, { mode: 'vault_withdraw', itemId: 'grilled_trout', qty: 1 });
+    await vaultWithdrawn;
+
+    // 7. Siege Friendly Fire Protection (guildmates cannot hurt each other during siege)
+    const lTf = server.ecs.getComponent(lId, 'Transform');
+    const mTf = server.ecs.getComponent(mId, 'Transform');
+    lTf.x = 2;
+    lTf.z = 5;
+    mTf.x = 3.2;
+    mTf.z = 5;
+
+    server.siegeScheduler.startSiege('oakhaven_city', { durationMs: 60000 });
+    try {
+      const mHpBefore = server.ecs.getComponent(mId, 'CombatState').hp;
+      leader.send(ClientMsg.USE_SKILL, { skillId: 'cleave_strike', aimX: mTf.x, aimZ: mTf.z });
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(
+        server.ecs.getComponent(mId, 'CombatState').hp,
+        mHpBefore,
+        'Guildmates must not damage each other during City Siege'
+      );
+    } finally {
+      await server.siegeScheduler.endSiege('oakhaven_city');
+    }
+
+    leader.close();
+    member.close();
+    outsider.close();
+  });
+
+  it('22. Awards zone Territory Ownership to top Guild on Siege end and routes Market tax share to Guild Treasury', async () => {
+    const champ = await new TestGameClient(server.port).connect({
+      token: 'tok_siege_champ_22',
+      name: 'SiegeChampion',
+      zoneId: 'oakhaven_city',
+    });
+    const rival = await new TestGameClient(server.port).connect({
+      token: 'tok_siege_rival_22',
+      name: 'SiegeRival',
+      zoneId: 'oakhaven_city',
+    });
+
+    const cId = champ.welcome.playerId;
+    const rId = rival.welcome.playerId;
+    server.ecs.getComponent(cId, 'Inventory').silver = 500;
+
+    const guildMade = champ.waitFor(ServerMsg.GUILD_STATE, (g) => g.guild?.tag === 'CRIM');
+    champ.send(ClientMsg.GUILD_ACTION, { mode: 'create', name: 'Crimson Keepers', tag: 'CRIM' });
+    const gState = await guildMade;
+    const guildId = gState.guild.id;
+
+    const cTf = server.ecs.getComponent(cId, 'Transform');
+    const rTf = server.ecs.getComponent(rId, 'Transform');
+    cTf.x = 0.5;
+    cTf.z = -6.8;
+    rTf.x = 1.6;
+    rTf.z = -6.8;
+
+    const siegeLive = champ.waitFor(ServerMsg.SIEGE_STATE, (sg) => sg.active === true);
+    server.siegeScheduler.startSiege('oakhaven_city', { durationMs: 60000 });
+    await siegeLive;
+
+    // Champion defeats Rival during Siege -> scores 10 pts / 1 kill for [CRIM]
+    server.ecs.getComponent(rId, 'CombatState').hp = 5;
+    const scoreUpdated = champ.waitFor(
+      ServerMsg.SIEGE_STATE,
+      (sg) => sg.active === true && sg.leaderboard?.some((e) => e.guildId === guildId && e.score === 10)
+    );
+    champ.send(ClientMsg.USE_SKILL, { skillId: 'cleave_strike', aimX: rTf.x, aimZ: rTf.z });
+    const sgState = await scoreUpdated;
+    assert.equal(sgState.leaderboard[0].kills, 1);
+
+    // End Siege -> [CRIM] wins territory ownership of oakhaven_city
+    const res = await server.siegeScheduler.endSiege('oakhaven_city');
+    assert.equal(res.winnerGuildId, guildId);
+    assert.equal(server.worldState.state.territories.oakhaven_city?.ownerGuildId, guildId);
+    assert.match(server.zoneManager.getZoneRules('oakhaven_city').factionOwner, /\[CRIM\]/);
+
+    // Execute a 250 Ag market trade in oakhaven_city -> 4% tax = 10 Ag -> 25% territory share = +2 Ag to [CRIM] treasury!
+    const treasBefore = server.worldState.state.guilds[guildId].treasurySilver || 0;
+    const cInv = server.ecs.getComponent(cId, 'Inventory');
+    const rInv = server.ecs.getComponent(rId, 'Inventory');
+    const rCombat = server.ecs.getComponent(rId, 'CombatState');
+    rCombat.alive = true;
+    rCombat.hp = rCombat.maxHp;
+    rCombat.respawnAt = 0;
+    cInv.slots.push({ itemId: 'sunsteel_bar', qty: 1 });
+    rInv.silver = 400;
+    rTf.x = -0.5;
+    rTf.z = -6.8;
+
+    const soldListed = champ.waitFor(
+      ServerMsg.MARKET_STATE,
+      (m) => m.sellOrders.some((o) => o.itemId === 'sunsteel_bar' && o.unitPrice === 250)
+    );
+    champ.send(ClientMsg.MARKET_ACTION, {
+      mode: 'sell_order',
+      itemId: 'sunsteel_bar',
+      qty: 1,
+      unitPrice: 250,
+    });
+    await soldListed;
+
+    const bought = rival.waitFor(
+      ServerMsg.PRIVATE_STATE,
+      (s) => s.inventory.slots.some((sl) => sl.itemId === 'sunsteel_bar')
+    );
+    rival.send(ClientMsg.MARKET_ACTION, {
+      mode: 'buy_order',
+      itemId: 'sunsteel_bar',
+      qty: 1,
+      unitPrice: 250,
+    });
+    await bought;
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(
+      server.worldState.state.guilds[guildId].treasurySilver,
+      treasBefore + 2,
+      'Territory-owning guild must receive 25% of regional market tax'
+    );
+
+    champ.close();
+    rival.close();
+  });
+
+  it('23. Persists WorldStateStore Market Orders, Guilds, Territories, and Economy Audit Ledger across full server restart', async () => {
+    const restartDir = await mkdtemp(path.join(os.tmpdir(), 'oakhaven-restart-'));
+    const rPersist = path.join(restartDir, 'players.json');
+    const rWorld = path.join(restartDir, 'world-state.json');
+
+    let srv1 = null;
+    let srv2 = null;
+    try {
+      srv1 = await startServer({
+        port: 0,
+        host: '127.0.0.1',
+        tickRate: 30,
+        snapshotRate: 15,
+        persistPath: rPersist,
+        worldStatePath: rWorld,
+        shardId: 'test-shard-alpha',
+      });
+
+      const founder = await new TestGameClient(srv1.port).connect({
+        token: 'tok_restart_23',
+        name: 'KeeperFounder',
+        zoneId: 'oakhaven_city',
+      });
+      const fid = founder.welcome.playerId;
+      const fTf = srv1.ecs.getComponent(fid, 'Transform');
+      const fInv = srv1.ecs.getComponent(fid, 'Inventory');
+      fTf.x = 0.2;
+      fTf.z = -7.0;
+      fInv.silver = 500;
+      fInv.slots.push({ itemId: 'copper_bar', qty: 4 });
+
+      const gCreated = founder.waitFor(ServerMsg.GUILD_STATE, (g) => g.guild?.tag === 'KEEP');
+      founder.send(ClientMsg.GUILD_ACTION, { mode: 'create', name: 'Vault Keepers', tag: 'KEEP' });
+      const gPayload = await gCreated;
+
+      const ordListed = founder.waitFor(
+        ServerMsg.MARKET_STATE,
+        (m) => m.sellOrders.some((o) => o.itemId === 'copper_bar' && o.unitPrice === 65)
+      );
+      founder.send(ClientMsg.MARKET_ACTION, {
+        mode: 'sell_order',
+        itemId: 'copper_bar',
+        qty: 4,
+        unitPrice: 65,
+      });
+      await ordListed;
+
+      await srv1.guildSystem.setTerritoryOwner('whispering_wilds', gPayload.guild, 'Persistence Test');
+      founder.close();
+      await srv1.stop();
+      srv1 = null;
+
+      // Boot second server instance reading the exact same world-state.json
+      srv2 = await startServer({
+        port: 0,
+        host: '127.0.0.1',
+        tickRate: 30,
+        snapshotRate: 15,
+        persistPath: rPersist,
+        worldStatePath: rWorld,
+        shardId: 'test-shard-alpha',
+      });
+
+      const persistedGuild = srv2.worldState.state.guilds[gPayload.guild.id];
+      assert.ok(persistedGuild, 'Guild must persist across server restart');
+      assert.equal(persistedGuild.tag, 'KEEP');
+
+      const persistedOrders = Object.values(srv2.worldState.state.marketOrders);
+      assert.ok(
+        persistedOrders.some((o) => o.itemId === 'copper_bar' && o.unitPrice === 65 && o.remainingQty === 4),
+        'Resting market sell order must persist across server restart'
+      );
+
+      assert.equal(
+        srv2.worldState.state.territories.whispering_wilds?.ownerGuildId,
+        gPayload.guild.id,
+        'Territory ownership must persist across restart'
+      );
+      assert.match(
+        srv2.zoneManager.getZoneRules('whispering_wilds').factionOwner,
+        /\[KEEP\]/,
+        'ZoneManager must restore persisted territory owner at boot'
+      );
+      assert.ok(
+        srv2.worldState.state.ledger.some((ev) => ev.kind === 'guild_create'),
+        'Economy Audit Ledger entries must survive restart'
+      );
+    } finally {
+      if (srv1) await srv1.stop();
+      if (srv2) await srv2.stop();
+      await rm(restartDir, { recursive: true, force: true });
+    }
+  });
+
+  it('24. Serves generated low-poly .glb 3D assets via /api/models with valid glTF 2.0 binary headers', async () => {
+    const base = `http://127.0.0.1:${server.port}`;
+    const listRes = await fetch(`${base}/api/models`);
+    assert.equal(listRes.status, 200);
+    const body = await listRes.json();
+    const expectedIds = [
+      'sword_broadiron',
+      'greatsword_sunsteel',
+      'daggers_nightblade',
+      'staff_lifebloom',
+      'staff_glacial',
+      'shield_buckler',
+      'loot_bag',
+      'node_shadow_crystal',
+    ];
+    for (const id of expectedIds) {
+      assert.ok(body.models.includes(id), `Expected /api/models to list ${id}`);
+    }
+
+    const glbRes = await fetch(`${base}/assets/models/daggers_nightblade.glb`);
+    assert.equal(glbRes.status, 200);
+    assert.match(glbRes.headers.get('content-type') || '', /model\/gltf-binary/);
+    const buf = new DataView(await glbRes.arrayBuffer());
+    assert.equal(buf.getUint32(0, true), 0x46546c67, 'Expected glTF magic header');
+    assert.equal(buf.getUint32(4, true), 2, 'Expected glTF version 2');
+  });
+
+  it('25. Reports all 5 zones, shard coordinator heartbeat, and ledger metrics on /api/health', async () => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/health`);
+    assert.equal(res.status, 200);
+    const health = await res.json();
+    assert.equal(health.status, 'ok');
+    assert.equal(health.zones, 5);
+    assert.ok(typeof health.shard?.shardId === 'string' && health.shard.shardId.length > 0);
+    assert.equal(health.shard.assignedZones.length, 5);
+    assert.ok(health.shard.assignedZones.includes('ashen_wastes'));
+    assert.ok(health.shard.ledgerEntries >= 1, 'Expected recorded economy ledger events');
   });
 });

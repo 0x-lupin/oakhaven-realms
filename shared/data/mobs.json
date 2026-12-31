@@ -143,5 +143,57 @@
       { "itemId": "sunsteel_bar", "min": 1, "max": 2, "chance": 0.85 },
       { "itemId": "silver", "min": 180, "max": 260, "chance": 1.0 }
     ]
+  },
+  {
+    "id": "ash_reaver",
+    "name": "Ashen Waste Reaver",
+    "level": 5,
+    "isBoss": false,
+    "maxHp": 380,
+    "attackPower": 34,
+    "armor": 34,
+    "moveSpeed": 5.1,
+    "aggroRange": 10.5,
+    "attackRange": 2.6,
+    "leashRange": 22.0,
+    "attackCooldownMs": 1500,
+    "respawnMs": 18000,
+    "xp": 120,
+    "modelId": "mob_reaver",
+    "color": "#8f3447",
+    "scale": 1.12,
+    "loot": [
+      { "itemId": "silver", "min": 55, "max": 90, "chance": 1.0 },
+      { "itemId": "shadow_shard", "min": 1, "max": 2, "chance": 0.7 },
+      { "itemId": "sunsteel_ore", "min": 1, "max": 2, "chance": 0.5 }
+    ]
+  },
+  {
+    "id": "dread_warlord",
+    "name": "Ashen Dread Warlord",
+    "level": 7,
+    "isBoss": true,
+    "maxHp": 1650,
+    "attackPower": 48,
+    "armor": 58,
+    "moveSpeed": 4.4,
+    "aggroRange": 13.0,
+    "attackRange": 3.5,
+    "leashRange": 25.0,
+    "attackCooldownMs": 1750,
+    "telegraphCooldownMs": 5400,
+    "telegraphRadius": 4.8,
+    "telegraphDelayMs": 1200,
+    "telegraphPower": 84,
+    "respawnMs": 36000,
+    "xp": 420,
+    "modelId": "mob_warden_boss",
+    "color": "#c93b5b",
+    "scale": 1.9,
+    "loot": [
+      { "itemId": "shadow_shard", "min": 2, "max": 4, "chance": 1.0 },
+      { "itemId": "citadel_relic", "min": 1, "max": 2, "chance": 0.85 },
+      { "itemId": "silver", "min": 260, "max": 380, "chance": 1.0 }
+    ]
   }
 ]

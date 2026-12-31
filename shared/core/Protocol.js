@@ -20,6 +20,8 @@ export const ClientMsg = Object.freeze({
   MERCHANT_ACTION: 'c:merchant',  // { mode: 'buy'|'sell', itemId, qty }
   CARAVAN_ACTION: 'c:caravan',    // { mode: 'accept'|'deliver'|'abandon', contractId }
   TRADE_ACTION: 'c:trade',        // { mode: 'request'|'accept'|'offer'|'confirm'|'cancel', ... }
+  MARKET_ACTION: 'c:market',      // { mode: 'list'|'buy_order'|'sell_order'|'cancel'|'claim', ... }
+  GUILD_ACTION: 'c:guild',        // { mode: 'create'|'invite'|'join'|'leave'|'promote'|'kick'|'vault_deposit'|'vault_withdraw'|'treasury_deposit'|'treasury_withdraw', ... }
   PARTY_ACTION: 'c:party',        // { mode: 'create'|'invite'|'join'|'leave'|'difficulty', ... }
   CHANGE_ZONE: 'c:change_zone',   // { zoneId }
   TOGGLE_SIEGE: 'c:toggle_siege', // { zoneId } (live composable zoneRules event trigger)
@@ -36,6 +38,9 @@ export const ServerMsg = Object.freeze({
   TELEGRAPH_EVENT: 's:telegraph_event', // Ground AoE / boss slam visual ring
   ZONE_RULES_SYNC: 's:zone_rules',      // Live runtime zone rules update
   TRADE_STATE: 's:trade_state',         // Active P2P trade window state
+  MARKET_STATE: 's:market_state',       // Regional Auction House order book & claimable payouts
+  GUILD_STATE: 's:guild_state',         // Guild roster, vault, treasury & invites
+  SIEGE_STATE: 's:siege_state',         // Scheduled siege countdown, leaderboard & territory ownership
   PARTY_STATE: 's:party_state',         // Party roster & raid difficulty
   TOAST: 's:toast',                     // Non-blocking notification
   CHAT: 's:chat',                       // Chat / system broadcast
@@ -52,6 +57,7 @@ export const GameEvents = Object.freeze({
   NODE_HARVESTED: 'game:node_harvested',
   ITEM_CRAFTED: 'game:item_crafted',
   ZONE_RULES_UPDATED: 'game:zone_rules_updated',
+  TERRITORY_CHANGED: 'game:territory_changed',
 });
 
 const MAX_PACKET_LENGTH = 65536;

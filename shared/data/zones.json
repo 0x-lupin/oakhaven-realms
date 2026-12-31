@@ -142,6 +142,18 @@
         "spawnX": -8.5,
         "spawnZ": 10.5,
         "color": "#8c6239"
+      },
+      {
+        "id": "gate_wilds_to_wastes",
+        "name": "Ashen Wastes Frontier Gate",
+        "targetZoneId": "ashen_wastes",
+        "x": 27,
+        "z": -19,
+        "radius": 4.8,
+        "allowsCargo": true,
+        "spawnX": -24,
+        "spawnZ": 16,
+        "color": "#a83852"
       }
     ],
     "obstacles": [
@@ -282,6 +294,81 @@
       { "mobId": "ash_cultist", "x": -7, "z": 7 },
       { "mobId": "ash_cultist", "x": 7, "z": 7 },
       { "mobId": "obsidian_warden", "x": 0, "z": -12 }
+    ]
+  },
+  {
+    "id": "ashen_wastes",
+    "name": "Ashen Wastes",
+    "subtitle": "Full-Loot Open PvP Frontier • T4 Shadow Crystals & Black Market",
+    "theme": {
+      "groundColor": "#4f434a",
+      "plazaColor": "#3d3339",
+      "skyTop": "#3b2333",
+      "skyBottom": "#7d4b57",
+      "fogColor": "#633c48",
+      "ambientColor": "#b58b96",
+      "sunColor": "#f0a388",
+      "waterZ": null
+    },
+    "bounds": { "halfWidth": 46, "halfDepth": 42 },
+    "spawnPoint": { "x": -24, "z": 16 },
+    "rules": {
+      "pvpMode": "open",
+      "deathRule": "full_loot",
+      "ipSoftCap": 1100,
+      "ipExcessKept": 0.35,
+      "allowCosmeticOverrides": false,
+      "allowMounts": true,
+      "factionOwner": "ashen_warlords",
+      "craftingBonus": 0.12
+    },
+    "events": {
+      "siege": {
+        "rules": {
+          "pvpMode": "siege",
+          "deathRule": "full_loot",
+          "ipSoftCap": 1100,
+          "ipExcessKept": 0.35,
+          "allowCosmeticOverrides": false,
+          "allowMounts": false
+        }
+      }
+    },
+    "portals": [
+      {
+        "id": "gate_wastes_to_wilds",
+        "name": "Whispering Wilds Border Gate",
+        "targetZoneId": "whispering_wilds",
+        "x": -27,
+        "z": 18,
+        "radius": 4.8,
+        "allowsCargo": true,
+        "spawnX": 24,
+        "spawnZ": -16,
+        "color": "#a83852"
+      }
+    ],
+    "obstacles": [
+      { "id": "wastes_spire_1", "kind": "obelisk", "x": -8, "z": 2, "radius": 2.0, "color": "#382936" },
+      { "id": "wastes_spire_2", "kind": "obelisk", "x": 10, "z": -4, "radius": 2.2, "color": "#382936" },
+      { "id": "wastes_citadel_rock", "kind": "boulder", "x": -2, "z": -16, "radius": 2.4, "color": "#453942" }
+    ],
+    "npcSpawns": [
+      { "npcId": "wastes_banker_vorn", "x": -18, "z": 20, "yaw": 0.5 },
+      { "npcId": "wastes_broker_kaelen", "x": -14, "z": 20, "yaw": -0.4 }
+    ],
+    "nodeSpawns": [
+      { "nodeId": "shadow_crystal_vein", "x": 14, "z": 12 },
+      { "nodeId": "shadow_crystal_vein", "x": -12, "z": -10 },
+      { "nodeId": "shadow_crystal_vein", "x": 20, "z": -14 },
+      { "nodeId": "sunsteel_vein", "x": 6, "z": 18 },
+      { "nodeId": "ancient_oak", "x": -22, "z": -6 }
+    ],
+    "mobSpawns": [
+      { "mobId": "ash_reaver", "x": 2, "z": 6 },
+      { "mobId": "ash_reaver", "x": 16, "z": 2 },
+      { "mobId": "ash_reaver", "x": -6, "z": -10 },
+      { "mobId": "dread_warlord", "x": 12, "z": -20 }
     ]
   }
 ]

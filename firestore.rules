@@ -34,6 +34,80 @@ rules_version = '2';
 //   - createdAt: int (required, immutable, > 0, <= updatedAt) - Creation timestamp in epoch milliseconds
 //   - updatedAt: int (required, >= createdAt, <= request.time.toMillis() + 60000; == createdAt on create, monotonic non-decreasing on update) - Last update timestamp in epoch milliseconds
 //
+// Collection: /worldMarketOrders/{orderId}
+// Document ID: Server-generated order ID (ord_<epochMs>_<hex>)
+// Managed exclusively by the authoritative game server (WorldStateStore) via Admin SDK.
+// Regional player Auction House resting Buy/Sell limit orders.
+// Fields:
+//   - id: string (required) - Unique order identifier
+//   - side: string (required, 'buy' | 'sell') - Order book side
+//   - zoneId: string (required) - Regional market zone identifier
+//   - itemId: string (required) - Listed item identifier
+//   - qty: int (required) - Original order quantity
+//   - remainingQty: int (required) - Unfilled remaining quantity
+//   - unitPrice: int (required) - Limit price per unit in Silver
+//   - ownerKey: string (required) - Account key of the order owner (UID or session token)
+//   - ownerName: string (required) - In-game character display name of the order owner
+//   - createdAt: int (required) - Creation timestamp in epoch milliseconds
+//   - expiresAt: int (required) - Expiration timestamp in epoch milliseconds
+//
+// Collection: /worldMarketPayouts/{accountKey}
+// Document ID: Player account key (Firebase Auth UID or guest session token)
+// Managed exclusively by the authoritative game server (WorldStateStore) via Admin SDK.
+// Claimable regional market escrow Silver and items per player.
+// Fields:
+//   - accountKey: string (required) - Owning player account key
+//   - byZone: map (required) - Zone-keyed escrow buckets ({ silver: int, items: list<{ itemId, qty }> })
+//
+// Collection: /guilds/{guildId}
+// Document ID: Server-generated guild ID (gld_<epochMs>_<hex>)
+// Managed exclusively by the authoritative game server (WorldStateStore) via Admin SDK.
+// Player guilds, member rosters/roles, shared treasury, and shared guild vault slots.
+// Fields:
+//   - id: string (required) - Unique guild identifier
+//   - name: string (required) - Guild name
+//   - tag: string (required) - Guild short tag (2..4 alphanumeric chars)
+//   - leaderKey: string (required) - Account key of the current guild leader
+//   - createdAt: int (required) - Guild creation timestamp in epoch milliseconds
+//   - treasurySilver: int (required) - Shared guild treasury Silver balance
+//   - vaultSlots: list (required) - Shared guild vault item stacks
+//   - members: list (required) - Member roster entries ({ accountKey, name, role, joinedAt })
+//
+// Collection: /territories/{zoneId}
+// Document ID: Zone identifier
+// Managed exclusively by the authoritative game server (WorldStateStore) via Admin SDK.
+// Zone territory ownership records awarded by scheduled City Sieges.
+// Fields:
+//   - zoneId: string (required) - Claimed zone identifier
+//   - ownerGuildId: string (required) - Owning guild document ID
+//   - ownerGuildName: string (required) - Owning guild name
+//   - ownerGuildTag: string (required) - Owning guild tag
+//   - claimedAt: int (required) - Capture timestamp in epoch milliseconds
+//   - reason: string (required) - Ownership award reason (e.g., 'Siege Victory')
+//
+// Collection: /economyLedger/{eventId}
+// Document ID: Server-generated ledger event ID (led_<epochMs>_<hex>)
+// Managed exclusively by the authoritative game server (WorldStateStore) via Admin SDK.
+// Append-only economy & trade audit trail.
+// Fields:
+//   - id: string (required) - Unique ledger event identifier
+//   - shardId: string (required) - Originating realm shard identifier
+//   - ts: int (required) - Event timestamp in epoch milliseconds
+//   - kind: string (required) - Audit event kind (e.g., 'market_fill', 'market_cancel', 'guild_create', 'territory_claim')
+//   - (event-specific audit fields) - Contextual trade/guild/loot metadata
+//
+// Collection: /shards/{shardId}
+// Document ID: Realm shard identifier (e.g., 'shard-primary')
+// Managed exclusively by the authoritative game server (WorldStateStore) via Admin SDK.
+// Multi-instance realm shard presence heartbeats and assigned zone lists.
+// Fields:
+//   - shardId: string (required) - Unique shard identifier
+//   - assignedZones: list (required) - Zone IDs hosted by this shard
+//   - playersOnline: int (required) - Active player count on this shard
+//   - startedAt: int (required) - Shard boot timestamp in epoch milliseconds
+//   - lastHeartbeatAt: int (required) - Latest heartbeat timestamp in epoch milliseconds
+//   - status: string (required) - Shard health status (e.g., 'online')
+//
 // ===============================================================
 // Access Matrix
 // ===============================================================
@@ -54,6 +128,24 @@ rules_version = '2';
 //             monotonic updatedAt >= resource.data.updatedAt and <= request.time.toMillis() + 60000;
 //             mutable fields: title, body, zoneId, isPublic, updatedAt)
 //   - delete: authenticated owner only (resource.data.ownerId == request.auth.uid)
+//
+// /worldMarketOrders/{orderId}
+//   - read, write: denied for clients (false; server-authoritative via firebase-admin)
+//
+// /worldMarketPayouts/{accountKey}
+//   - read, write: denied for clients (false; server-authoritative via firebase-admin)
+//
+// /guilds/{guildId}
+//   - read, write: denied for clients (false; server-authoritative via firebase-admin)
+//
+// /territories/{zoneId}
+//   - read, write: denied for clients (false; server-authoritative via firebase-admin)
+//
+// /economyLedger/{eventId}
+//   - read, write: denied for clients (false; server-authoritative via firebase-admin)
+//
+// /shards/{shardId}
+//   - read, write: denied for clients (false; server-authoritative via firebase-admin)
 //
 // All other paths (/{document=**}):
 //   - read, write: denied (false)
@@ -133,6 +225,36 @@ service cloud.firestore {
 
       allow delete: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Regional player Auction House resting Buy/Sell orders (server-authoritative via firebase-admin).
+    match /worldMarketOrders/{orderId} {
+      allow read, write: if false;
+    }
+
+    // Claimable regional market escrow Silver and items per player (server-authoritative via firebase-admin).
+    match /worldMarketPayouts/{accountKey} {
+      allow read, write: if false;
+    }
+
+    // Player guilds, member rosters/roles, shared treasury, and shared guild vault slots (server-authoritative via firebase-admin).
+    match /guilds/{guildId} {
+      allow read, write: if false;
+    }
+
+    // Zone territory ownership records awarded by scheduled City Sieges (server-authoritative via firebase-admin).
+    match /territories/{zoneId} {
+      allow read, write: if false;
+    }
+
+    // Append-only economy & trade audit trail (server-authoritative via firebase-admin).
+    match /economyLedger/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Multi-instance realm shard presence heartbeats and assigned zone lists (server-authoritative via firebase-admin).
+    match /shards/{shardId} {
+      allow read, write: if false;
     }
 
     // Default deny on all unmatched paths and subcollections.

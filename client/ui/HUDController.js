@@ -3,6 +3,8 @@ import {
   computeCraftingReturnRate,
   distance2D,
   fromNoteItemId,
+  getBaseItemId,
+  getItemQuality,
   isNoteItemId,
   xpProgress,
 } from 'shared/rules/Formulas.js';
@@ -26,24 +28,30 @@ const SLOT_LABELS = {
  * Data-driven HUD Controller.
  * Renders equipment-driven skill hotbar, vitals, encumbrance, paperdoll gear + cosmetics,
  * skill XP meters, station crafting with live RRR, location-keyed city banks + bank notes,
- * regional arbitrage market, caravan contracts, P2P trade dialog, and zone/party controls.
+ * regional player auction house, guilds & shared vaults, live siege scoreboard, caravan contracts,
+ * P2P trade dialog, and zone/party controls.
  */
 export class HUDController {
-  constructor({ registry, events, network, entityRenderer, firebase = null }) {
+  constructor({ registry, events, network, entityRenderer, firebase = null, audio = null }) {
     this.registry = registry;
     this.events = events;
     this.network = network;
     this.entityRenderer = entityRenderer;
     this.firebase = firebase;
+    this.audio = audio;
 
     this.state = null;
     this.partyState = null;
     this.tradeState = null;
+    this.marketState = null;
+    this.guildState = null;
+    this.siegeState = null;
     this.authUser = null;
     this.journalData = { myNotes: [], publicNotes: [], characterDoc: null };
     this.activeTab = 'gear';
     this.activeNpcId = null;
     this._hotbarSignature = '';
+    this._marketOrderSide = 'sell';
 
     this._initDialogLightDismissFallback();
     this._bindDomControls();
@@ -128,8 +136,23 @@ export class HUDController {
       this.toggleDrawer('travel');
     });
 
+    document.getElementById('btn-open-market')?.addEventListener('click', () => {
+      this.toggleDrawer('market');
+    });
+
+    document.getElementById('btn-open-guild')?.addEventListener('click', () => {
+      this.toggleDrawer('guild');
+    });
+
     document.getElementById('btn-open-party')?.addEventListener('click', () => {
       this.toggleDrawer('travel');
+    });
+
+    document.getElementById('btn-toggle-audio')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      const muted = this.audio ? this.audio.toggleMute() : false;
+      btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      btn.textContent = muted ? '🔇 Muted' : '🔊 SFX';
     });
 
     document.getElementById('btn-toggle-siege')?.addEventListener('click', () => {
@@ -209,6 +232,15 @@ export class HUDController {
     document.getElementById('btn-target-invite')?.addEventListener('click', () => {
       if (this.entityRenderer.selectedTargetId) {
         this.network.send(ClientMsg.PARTY_ACTION, {
+          mode: 'invite',
+          targetId: this.entityRenderer.selectedTargetId,
+        });
+      }
+    });
+
+    document.getElementById('btn-target-guild-invite')?.addEventListener('click', () => {
+      if (this.entityRenderer.selectedTargetId) {
+        this.network.send(ClientMsg.GUILD_ACTION, {
           mode: 'invite',
           targetId: this.entityRenderer.selectedTargetId,
         });
@@ -358,6 +390,29 @@ export class HUDController {
         if (dialog?.open) dialog.close();
       }
     });
+
+    this.events.on(ServerMsg.MARKET_STATE, (payload) => {
+      this.marketState = payload;
+      if (!document.getElementById('side-drawer').hidden && this.activeTab === 'market') {
+        this.renderDrawerContent();
+      }
+    });
+
+    this.events.on(ServerMsg.GUILD_STATE, (payload) => {
+      this.guildState = payload;
+      this._renderVitalsAndZone();
+      if (!document.getElementById('side-drawer').hidden && (this.activeTab === 'guild' || this.activeTab === 'market')) {
+        this.renderDrawerContent();
+      }
+    });
+
+    this.events.on(ServerMsg.SIEGE_STATE, (payload) => {
+      this.siegeState = payload;
+      this._renderSiegeBanner();
+      if (!document.getElementById('side-drawer').hidden && this.activeTab === 'guild') {
+        this.renderDrawerContent();
+      }
+    });
   }
 
   onWelcome(welcome) {
@@ -449,7 +504,8 @@ export class HUDController {
     const s = this.state;
     if (!s) return;
 
-    document.getElementById('hud-player-name').textContent = s.name;
+    const guildPrefix = s.guildTag ? `[${s.guildTag}] ` : '';
+    document.getElementById('hud-player-name').textContent = `${guildPrefix}${s.name}`;
     const rawIp = s.loadout?.rawIp || 700;
     const effIp = s.loadout?.effectiveIp || rawIp;
     const ipEl = document.getElementById('hud-ip-badge');
@@ -473,7 +529,7 @@ export class HUDController {
 
     const mountPill = document.getElementById('hud-mount-pill');
     const mountBtn = document.getElementById('btn-action-mount');
-    const mountDef = s.equipment?.mount ? this.registry.items.get(s.equipment.mount) : null;
+    const mountDef = s.equipment?.mount ? this.registry.items.get(getBaseItemId(s.equipment.mount)) : null;
     if (mountBtn) {
       mountBtn.setAttribute('aria-pressed', s.mounted ? 'true' : 'false');
       document.getElementById('mount-btn-icon').textContent = mountDef?.icon || '🐂';
@@ -501,8 +557,10 @@ export class HUDController {
     const caravanBanner = document.getElementById('caravan-banner');
     if (s.caravanContract) {
       caravanBanner.hidden = false;
+      const destZoneName =
+        this.registry.zones.get(s.caravanContract.destZoneId)?.name || 'Whispering Wilds Outpost';
       document.getElementById('caravan-banner-text').textContent =
-        `Active Caravan: Ride through Frontier Caravan Gate to haul ${s.caravanContract.name} -> Whispering Wilds Outpost (+${s.caravanContract.rewardSilver} Ag)`;
+        `Active Caravan: Ride through Caravan Gate to haul ${s.caravanContract.name} -> ${destZoneName} (+${s.caravanContract.rewardSilver} Ag)`;
     } else {
       caravanBanner.hidden = true;
     }
@@ -514,9 +572,11 @@ export class HUDController {
 
     const rrrPct = Math.round(computeCraftingReturnRate(rules.craftingBonus || 0) * 100);
     const ruleTags = [];
+    if (rules.factionOwner) ruleTags.push(`Held by ${rules.factionOwner}`);
     if (rrrPct > 0) ruleTags.push(`${rrrPct}% Craft RRR`);
-    if (rules.ipSoftCap > 0) ruleTags.push(`${rules.ipSoftCap} IP Soft-Cap`);
-    if (rules.allowCosmeticOverrides === false) ruleTags.push('Real Gear Shown');
+    if (rules.ipSoftCap > 0) ruleTags.push(`${rules.ipSoftCap} IP Cap`);
+    if (rules.deathRule === 'full_loot') ruleTags.push('FULL LOOT');
+    if (rules.allowCosmeticOverrides === false) ruleTags.push('Real Gear');
     if (rules.allowMounts === false) ruleTags.push('No Mounts');
     document.getElementById('hud-zone-sub').textContent =
       ruleTags.join(' • ') || zoneDef?.subtitle || '';
@@ -533,6 +593,38 @@ export class HUDController {
       siegeBtn.hidden = !s.isAdmin;
       siegeBtn.textContent = rules._siegeEventActive ? 'End Siege' : 'Siege Event';
     }
+  }
+
+  _renderSiegeBanner() {
+    const banner = document.getElementById('siege-banner');
+    if (!banner) return;
+    const sg = this.siegeState;
+    if (!sg?.active) {
+      banner.hidden = true;
+      return;
+    }
+    const remSec = Math.max(0, Math.ceil(((sg.endsAt || 0) - Date.now()) / 1000));
+    const mins = Math.floor(remSec / 60);
+    const secs = String(remSec % 60).padStart(2, '0');
+    const zName = this.registry.zones.get(sg.zoneId)?.name || sg.zoneId;
+    const topGuilds = (sg.leaderboard || []).slice(0, 3);
+    const scoresHtml = topGuilds.length
+      ? topGuilds
+          .map(
+            (g, i) =>
+              `<span class="badge ${i === 0 ? 'badge-gold' : 'badge-coin'}">#${i + 1} [${this._esc(g.tag)}] ${this._esc(g.name)}: ${g.score} pts (${g.kills}K)</span>`
+          )
+          .join('')
+      : `<span class="badge badge-coin">Claim guild PvP kills to conquer ${this._esc(zName)}!</span>`;
+
+    banner.innerHTML = `
+      <div class="siege-head">
+        <span>⚔️ TERRITORY SIEGE: ${this._esc(zName)}</span>
+        <span class="badge badge-pvp">${mins}:${secs}</span>
+      </div>
+      <div class="siege-scores">${scoresHtml}</div>
+    `;
+    banner.hidden = false;
   }
 
   _renderHotbar() {
@@ -623,6 +715,12 @@ export class HUDController {
     } else {
       castCard.hidden = true;
     }
+
+    // Live Siege countdown banner refresh (throttled to ~1Hz)
+    if (this.siegeState?.active && now - (this._lastSiegeTick || 0) >= 950) {
+      this._lastSiegeTick = now;
+      this._renderSiegeBanner();
+    }
   }
 
   updateTargetFrame(ent) {
@@ -632,7 +730,8 @@ export class HUDController {
       return;
     }
     card.hidden = false;
-    document.getElementById('target-name').textContent = ent.name;
+    document.getElementById('target-name').textContent =
+      ent.guildTag ? `[${ent.guildTag}] ${ent.name}` : ent.name;
 
     const pActions = document.getElementById('target-player-actions');
     if (ent.kind === 'player') {
@@ -700,6 +799,12 @@ export class HUDController {
       btn.classList.toggle('is-active', btn.dataset.tab === tab);
     });
 
+    if (tab === 'market') {
+      this.network.send(ClientMsg.MARKET_ACTION, { mode: 'list' });
+    } else if (tab === 'guild') {
+      this.network.send(ClientMsg.GUILD_ACTION, { mode: 'sync' });
+    }
+
     this.renderDrawerContent();
   }
 
@@ -763,6 +868,15 @@ export class HUDController {
       titleEl.textContent = 'Artisan Recipes';
       subEl.textContent = `Stand near a Forge, Workbench, or Campfire • Current Zone RRR: ${rrr}%`;
       this._renderCraftingTab(body, null);
+    } else if (this.activeTab === 'market') {
+      const zName = this.registry.zones.get(this.state.zoneId)?.name || this.state.zoneId;
+      titleEl.textContent = `${zName} Auction House`;
+      subEl.textContent = 'Regional Buy & Sell Order Book • Stand near a Market Broker to trade';
+      this._renderMarketTab(body);
+    } else if (this.activeTab === 'guild') {
+      titleEl.textContent = 'Guild, Shared Vault & Territories';
+      subEl.textContent = 'Found a guild, pool shared loot & silver, and conquer realm territories';
+      this._renderGuildTab(body);
     } else if (this.activeTab === 'station') {
       this._renderNpcStationTab(body, titleEl, subEl);
     } else if (this.activeTab === 'travel') {
@@ -902,13 +1016,41 @@ export class HUDController {
     });
   }
 
+  _qualityInfo(itemId) {
+    const q = getItemQuality(itemId);
+    if (!q || q === 'normal') return null;
+    const cfg = this.registry.gameplay?.crafting?.qualities?.[q];
+    const label = cfg?.label || q.charAt(0).toUpperCase() + q.slice(1);
+    const shortMap = { good: 'GD', outstanding: 'OS', excellent: 'EX', masterpiece: 'MP' };
+    return {
+      key: q,
+      label,
+      short: shortMap[q] || q.slice(0, 2).toUpperCase(),
+      ipBonus: cfg?.ipBonus || 0,
+    };
+  }
+
+  _qualityBadgeHtml(itemId) {
+    const qi = this._qualityInfo(itemId);
+    if (!qi) return '';
+    return `<span class="quality-badge ${qi.key}" title="+${qi.ipBonus} IP">${this._esc(qi.label)}</span>`;
+  }
+
+  _itemLabelHtml(itemId, { includeIcon = true } = {}) {
+    const noted = isNoteItemId(itemId);
+    const def = this.registry.items.get(getBaseItemId(itemId));
+    const name = def?.name || itemId;
+    const icon = includeIcon ? `${def?.icon || '📦'} ` : '';
+    return `${icon}${this._esc(name)}${this._qualityBadgeHtml(itemId)}${noted ? ' (Note)' : ''}`;
+  }
+
   _renderGearAndBagTab(body) {
     const s = this.state;
     const l = s.loadout || {};
     const eq = s.equipment || {};
 
     const cosmeticId = s.cosmetics?.outfitSkin;
-    const cosmeticDef = cosmeticId ? this.registry.items.get(cosmeticId) : null;
+    const cosmeticDef = cosmeticId ? this.registry.items.get(getBaseItemId(cosmeticId)) : null;
     const suppressed = l.appearance?.cosmeticsSuppressed;
 
     let html = `
@@ -934,13 +1076,14 @@ export class HUDController {
     for (const slot of EQUIP_SLOTS) {
       const isOffLocked = slot === 'offHand' && l.offHandLocked;
       const itemId = isOffLocked ? null : eq[slot];
-      const def = itemId ? this.registry.items.get(itemId) : null;
+      const def = itemId ? this.registry.items.get(getBaseItemId(itemId)) : null;
+      const qBadge = itemId ? this._qualityBadgeHtml(itemId) : '';
       html += `
         <button type="button" class="equip-card ${isOffLocked ? 'is-locked' : ''}" data-unequip="${slot}" ${!def ? 'disabled' : ''}>
           <span class="equip-icon">${isOffLocked ? '🔒' : def?.icon || '▫️'}</span>
           <div class="equip-info">
             <div class="equip-slot-tag">${SLOT_LABELS[slot]}</div>
-            <div class="equip-item-name">${isOffLocked ? 'Locked by 2H Weapon' : this._esc(def?.name || 'Empty')}</div>
+            <div class="equip-item-name">${isOffLocked ? 'Locked by 2H Weapon' : `${this._esc(def?.name || 'Empty')}${qBadge}`}</div>
           </div>
         </button>
       `;
@@ -964,18 +1107,19 @@ export class HUDController {
     const noteUnitWeight = this.registry.gameplay?.inventory?.noteUnitWeight ?? 0.01;
     s.inventory.slots.forEach((entry, idx) => {
       const noted = isNoteItemId(entry.itemId);
-      const baseId = fromNoteItemId(entry.itemId);
+      const baseId = getBaseItemId(entry.itemId);
       const def = this.registry.items.get(baseId);
       if (!def) return;
+      const qi = this._qualityInfo(entry.itemId);
       const w = noted ? noteUnitWeight * entry.qty : (def.weight || 0) * entry.qty;
       html += `
         <button
           type="button"
           class="inv-cell"
           data-inv-idx="${idx}"
-          title="${this._esc(def.name)}${noted ? ' (Bank Note)' : ''} — ${this._esc(def.description || '')} [${w.toFixed(2)} kg]"
+          title="${this._esc(def.name)}${qi ? ` [${qi.label} +${qi.ipBonus} IP]` : ''}${noted ? ' (Bank Note)' : ''} — ${this._esc(def.description || '')} [${w.toFixed(2)} kg]"
         >
-          ${noted ? '<span class="inv-note-tag">NOTE</span>' : ''}
+          ${noted ? '<span class="inv-note-tag">NOTE</span>' : qi ? `<span class="inv-quality-tag ${qi.key}">${this._esc(qi.short)}</span>` : ''}
           ${entry.qty > 1 ? `<span class="inv-qty">x${entry.qty}</span>` : ''}
           <span class="slot-icon">${def.icon || '📦'}</span>
           <span class="inv-name">${this._esc(def.name)}</span>
@@ -1088,6 +1232,578 @@ export class HUDController {
     });
   }
 
+  _renderMarketTab(body) {
+    const s = this.state;
+    const m = this.marketState;
+    const zoneId = m?.zoneId || s.zoneId;
+    const zName = this.registry.zones.get(zoneId)?.name || zoneId;
+    const taxPct = Math.round((m?.taxRate ?? this.registry.gameplay?.market?.taxRate ?? 0.04) * 100);
+    const terrOwner =
+      this.guildState?.territories?.[zoneId]?.ownerGuildName ||
+      s.zoneRules?.factionOwner ||
+      'Realm Crown';
+
+    const claimable = m?.claimable || { silver: 0, items: [] };
+    const hasClaim = (claimable.silver || 0) > 0 || (claimable.items || []).length > 0;
+
+    const sellOrders = m?.sellOrders || [];
+    const buyOrders = m?.buyOrders || [];
+    const myOrders = m?.myOrders || [];
+    const disallowed = new Set(this.registry.gameplay?.trade?.disallowedCategories || ['cargo']);
+
+    const bagSellable = (s.inventory?.slots || []).filter((slot) => {
+      if (isNoteItemId(slot.itemId)) return false;
+      const def = this.registry.items.get(getBaseItemId(slot.itemId));
+      return def && def.tradeable !== false && !disallowed.has(def.category);
+    });
+
+    const catalogBuyable = this.registry.items
+      .all()
+      .filter((it) => it.tradeable !== false && !disallowed.has(it.category));
+
+    const side = this._marketOrderSide === 'buy' ? 'buy' : 'sell';
+    const itemOptions =
+      side === 'sell'
+        ? bagSellable.map((slot) => {
+            const def = this.registry.items.get(getBaseItemId(slot.itemId));
+            const qi = this._qualityInfo(slot.itemId);
+            return `<option value="${this._esc(slot.itemId)}">${this._esc(def?.name || slot.itemId)}${qi ? ` [${qi.label}]` : ''} (Have x${slot.qty})</option>`;
+          })
+        : catalogBuyable.map(
+            (it) =>
+              `<option value="${this._esc(it.id)}">${this._esc(it.name)} (Ref ~${it.value || 10} Ag)</option>`
+          );
+
+    const claimItemsSummary = (claimable.items || [])
+      .map((it) => {
+        const def = this.registry.items.get(getBaseItemId(it.itemId));
+        return `${it.qty}x ${def?.name || it.itemId}`;
+      })
+      .join(', ');
+
+    body.innerHTML = `
+      <div class="row-card" style="margin-bottom:10px">
+        <div class="row-card-top">
+          <span class="row-card-title">⚖️ ${this._esc(zName)} Order Book</span>
+          <span class="badge badge-coin">${taxPct}% Tax • ${s.inventory?.silver ?? 0} Ag</span>
+        </div>
+        <div class="row-card-sub">
+          Orders are local to ${this._esc(zName)}. 25% of trade tax supports <strong>${this._esc(terrOwner)}</strong>.
+        </div>
+        <div class="row-card-actions">
+          <button type="button" class="btn-hud" id="btn-market-refresh">Refresh Book</button>
+          ${
+            hasClaim
+              ? `<button type="button" class="btn-primary-sm" id="btn-market-claim">Claim Escrow (${claimable.silver || 0} Ag${claimItemsSummary ? `, ${this._esc(claimItemsSummary)}` : ''})</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <div class="section-label">Place Limit Order</div>
+      <form id="market-order-form" class="realm-form" autocomplete="off">
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="mkt-side">Order Type</label>
+            <select id="mkt-side" name="side">
+              <option value="sell" ${side === 'sell' ? 'selected' : ''}>Sell from Bag</option>
+              <option value="buy" ${side === 'buy' ? 'selected' : ''}>Buy Bid (Escrow Ag)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="mkt-item">Item</label>
+            <select id="mkt-item" name="itemId" required>
+              ${itemOptions.length ? itemOptions.join('') : '<option value="">No listable items</option>'}
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="mkt-qty">Quantity</label>
+            <input id="mkt-qty" name="qty" type="number" min="1" max="999" value="1" required />
+          </div>
+          <div class="form-field">
+            <label for="mkt-price">Unit Price (Ag)</label>
+            <input id="mkt-price" name="unitPrice" type="number" min="1" max="1000000" value="25" required />
+          </div>
+        </div>
+        <div class="row-card-actions" style="margin-top:2px;justify-content:flex-end">
+          <button type="submit" class="btn-primary-sm" ${itemOptions.length === 0 ? 'disabled' : ''}>
+            ${side === 'sell' ? 'List Sell Order' : 'Post Buy Bid'}
+          </button>
+        </div>
+      </form>
+
+      <div class="section-label">Sell Offers in ${this._esc(zName)} (${sellOrders.length})</div>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="Regional Sell Offers">
+        <table class="realm-table">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col" class="num-cell">Qty</th>
+              <th scope="col" class="num-cell">Price</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              sellOrders.length === 0
+                ? `<tr><td colspan="4" class="empty-hint">No active sell listings in this zone.</td></tr>`
+                : sellOrders
+                    .slice(0, 20)
+                    .map(
+                      (ord) => `
+                        <tr>
+                          <td data-label="Item">${this._itemLabelHtml(ord.itemId)}<div class="row-card-sub">by ${this._esc(ord.ownerName || 'Trader')}</div></td>
+                          <td data-label="Qty" class="num-cell">${ord.remainingQty}</td>
+                          <td data-label="Price" class="num-cell">${ord.unitPrice} Ag</td>
+                          <td data-label="Action">
+                            <button type="button" class="btn-primary-sm" data-mkt-quickbuy="${this._esc(ord.itemId)}" data-price="${ord.unitPrice}">Buy 1</button>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section-label">Buy Bids in ${this._esc(zName)} (${buyOrders.length})</div>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="Regional Buy Bids">
+        <table class="realm-table">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col" class="num-cell">Want</th>
+              <th scope="col" class="num-cell">Bid</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              buyOrders.length === 0
+                ? `<tr><td colspan="4" class="empty-hint">No active buy bids in this zone.</td></tr>`
+                : buyOrders
+                    .slice(0, 20)
+                    .map(
+                      (ord) => `
+                        <tr>
+                          <td data-label="Item">${this._itemLabelHtml(ord.itemId)}<div class="row-card-sub">by ${this._esc(ord.ownerName || 'Buyer')}</div></td>
+                          <td data-label="Want" class="num-cell">${ord.remainingQty}</td>
+                          <td data-label="Bid" class="num-cell">${ord.unitPrice} Ag</td>
+                          <td data-label="Action">
+                            <button type="button" class="btn-hud" data-mkt-quicksell="${this._esc(ord.itemId)}" data-price="${ord.unitPrice}">Fill 1</button>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="section-label">My Active Orders (${myOrders.length})</div>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="My Active Market Orders">
+        <table class="realm-table">
+          <thead>
+            <tr>
+              <th scope="col">Side</th>
+              <th scope="col">Item</th>
+              <th scope="col" class="num-cell">Rem / Price</th>
+              <th scope="col">Cancel</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              myOrders.length === 0
+                ? `<tr><td colspan="4" class="empty-hint">You have no resting market orders.</td></tr>`
+                : myOrders
+                    .map(
+                      (ord) => `
+                        <tr>
+                          <td data-label="Side"><span class="badge ${ord.side === 'sell' ? 'badge-gold' : 'badge-safe'}">${ord.side.toUpperCase()}</span></td>
+                          <td data-label="Item">${this._itemLabelHtml(ord.itemId)}<div class="row-card-sub">${this._esc(this.registry.zones.get(ord.zoneId)?.name || ord.zoneId)}</div></td>
+                          <td data-label="Rem / Price" class="num-cell">${ord.remainingQty} @ ${ord.unitPrice} Ag</td>
+                          <td data-label="Cancel">
+                            <button type="button" class="btn-hud btn-hud-warn" data-mkt-cancel="${this._esc(ord.id)}">Cancel</button>
+                          </td>
+                        </tr>
+                      `
+                    )
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    body.querySelector('#btn-market-refresh')?.addEventListener('click', () => {
+      this.network.send(ClientMsg.MARKET_ACTION, { mode: 'list' });
+    });
+
+    body.querySelector('#btn-market-claim')?.addEventListener('click', () => {
+      this.network.send(ClientMsg.MARKET_ACTION, { mode: 'claim' });
+    });
+
+    body.querySelector('#mkt-side')?.addEventListener('change', (e) => {
+      this._marketOrderSide = e.target.value === 'buy' ? 'buy' : 'sell';
+      this._renderMarketTab(body);
+    });
+
+    body.querySelector('#market-order-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const itemId = body.querySelector('#mkt-item')?.value;
+      const qty = Math.floor(Number(body.querySelector('#mkt-qty')?.value) || 0);
+      const unitPrice = Math.floor(Number(body.querySelector('#mkt-price')?.value) || 0);
+      if (!itemId || qty <= 0 || unitPrice <= 0) return;
+      this.network.send(ClientMsg.MARKET_ACTION, {
+        mode: this._marketOrderSide === 'buy' ? 'buy_order' : 'sell_order',
+        itemId,
+        qty,
+        unitPrice,
+      });
+    });
+
+    body.querySelectorAll('[data-mkt-quickbuy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.MARKET_ACTION, {
+          mode: 'buy_order',
+          itemId: btn.dataset.mktQuickbuy,
+          qty: 1,
+          unitPrice: Number(btn.dataset.price) || 1,
+        });
+      });
+    });
+
+    body.querySelectorAll('[data-mkt-quicksell]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.MARKET_ACTION, {
+          mode: 'sell_order',
+          itemId: btn.dataset.mktQuicksell,
+          qty: 1,
+          unitPrice: Number(btn.dataset.price) || 1,
+        });
+      });
+    });
+
+    body.querySelectorAll('[data-mkt-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.MARKET_ACTION, {
+          mode: 'cancel',
+          orderId: btn.dataset.mktCancel,
+        });
+      });
+    });
+  }
+
+  _renderGuildTab(body) {
+    const s = this.state;
+    const gs = this.guildState;
+    const guild = gs?.guild || null;
+    const myKey = gs?.myAccountKey || '';
+    const invites = gs?.pendingInvites || [];
+    const territories = Object.values(gs?.territories || this.siegeState?.territories || {});
+    const guildCfg = this.registry.gameplay?.guild || { createCostSilver: 150, maxMembers: 30 };
+
+    const myMember = guild?.members?.find((m) => m.accountKey === myKey) || null;
+    const isLeader = myMember?.role === 'leader';
+    const isOfficerOrLeader = isLeader || myMember?.role === 'officer';
+
+    let html = '';
+
+    if (invites.length > 0) {
+      html += `<div class="section-label">Pending Guild Invites</div><div class="list-stack" style="margin-bottom:10px">`;
+      for (const inv of invites) {
+        html += `
+          <div class="row-card">
+            <div class="row-card-top">
+              <span class="row-card-title">[${this._esc(inv.guildTag)}] ${this._esc(inv.guildName)}</span>
+              <span class="badge badge-gold">From ${this._esc(inv.fromName)}</span>
+            </div>
+            <div class="row-card-actions">
+              <button type="button" class="btn-primary-sm" data-guild-join="${this._esc(inv.guildId)}">Accept &amp; Join Guild</button>
+            </div>
+          </div>
+        `;
+      }
+      html += `</div>`;
+    }
+
+    if (!guild) {
+      html += `
+        <div class="section-label">Found a New Guild (${guildCfg.createCostSilver || 150} Ag)</div>
+        <form id="guild-create-form" class="realm-form" autocomplete="off">
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="guild-name-input">Guild Name (3–24)</label>
+              <input id="guild-name-input" type="text" minlength="3" maxlength="24" placeholder="Iron Vanguard" required />
+            </div>
+            <div class="form-field">
+              <label for="guild-tag-input">Tag (2–4)</label>
+              <input id="guild-tag-input" type="text" minlength="2" maxlength="4" placeholder="IRON" required />
+            </div>
+          </div>
+          <div class="row-card-actions" style="margin-top:2px;justify-content:flex-end">
+            <button type="submit" class="btn-primary-sm">Found Guild (${guildCfg.createCostSilver || 150} Ag)</button>
+          </div>
+        </form>
+      `;
+    } else {
+      const vault = guild.vaultSlots || [];
+      const disallowed = new Set(this.registry.gameplay?.trade?.disallowedCategories || ['cargo']);
+      const depositable = (s.inventory?.slots || []).filter((slot) => {
+        if (isNoteItemId(slot.itemId)) return false;
+        const def = this.registry.items.get(getBaseItemId(slot.itemId));
+        return def && def.tradeable !== false && !disallowed.has(def.category);
+      });
+
+      html += `
+        <div class="row-card" style="margin-bottom:10px">
+          <div class="row-card-top">
+            <span class="row-card-title">🛡️ [${this._esc(guild.tag)}] ${this._esc(guild.name)}</span>
+            <span class="badge badge-gold">${guild.members.length}/${guildCfg.maxMembers || 30} Members</span>
+          </div>
+          <div class="row-card-sub">
+            Shared Treasury: <strong>${guild.treasurySilver || 0} Ag</strong> • Your Rank: <strong>${this._esc((myMember?.role || 'member').toUpperCase())}</strong>
+          </div>
+          <div class="row-card-actions">
+            <button type="button" class="btn-hud btn-hud-warn" id="btn-guild-leave">Leave Guild</button>
+          </div>
+        </div>
+
+        <div class="section-label">Guild Treasury (${guild.treasurySilver || 0} Ag)</div>
+        <form id="guild-treasury-form" class="realm-form" autocomplete="off">
+          <div class="form-field">
+            <label for="guild-treasury-amt">Silver Amount</label>
+            <input id="guild-treasury-amt" type="number" min="1" max="1000000" value="50" required />
+          </div>
+          <div class="row-card-actions" style="margin-top:2px">
+            <button type="submit" class="btn-primary-sm" data-treasury-mode="treasury_deposit">Deposit Silver</button>
+            ${
+              isOfficerOrLeader
+                ? `<button type="button" class="btn-hud" id="btn-guild-treasury-withdraw">Withdraw Silver</button>`
+                : ''
+            }
+          </div>
+        </form>
+
+        <div class="section-label">Roster (${guild.members.length})</div>
+        <div class="table-wrapper" tabindex="0" role="region" aria-label="Guild Member Roster">
+          <table class="realm-table">
+            <thead>
+              <tr>
+                <th scope="col">Adventurer</th>
+                <th scope="col">Role</th>
+                <th scope="col">Manage</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${guild.members
+                .map((m) => {
+                  const canManage = isLeader && m.accountKey !== myKey;
+                  const canKick =
+                    isOfficerOrLeader &&
+                    m.accountKey !== myKey &&
+                    m.role !== 'leader' &&
+                    !(myMember?.role === 'officer' && m.role === 'officer');
+                  return `
+                    <tr>
+                      <td data-label="Adventurer">${this._esc(m.name)}</td>
+                      <td data-label="Role"><span class="badge ${m.role === 'leader' ? 'badge-gold' : m.role === 'officer' ? 'badge-safe' : 'badge-coin'}">${this._esc(m.role.toUpperCase())}</span></td>
+                      <td data-label="Manage">
+                        ${
+                          canManage && m.role === 'member'
+                            ? `<button type="button" class="btn-chip" data-guild-rank="promote" data-key="${this._esc(m.accountKey)}">Promote</button>`
+                            : canManage && m.role === 'officer'
+                            ? `<button type="button" class="btn-chip" data-guild-rank="demote" data-key="${this._esc(m.accountKey)}">Demote</button>`
+                            : ''
+                        }
+                        ${
+                          canKick
+                            ? `<button type="button" class="btn-chip btn-hud-warn" data-guild-kick="${this._esc(m.accountKey)}">Kick</button>`
+                            : ''
+                        }
+                      </td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="section-label">Shared Guild Vault (${vault.length} stacks)</div>
+        <div class="list-stack" style="margin-bottom:10px">
+          ${
+            vault.length === 0
+              ? `<div class="empty-hint">Guild Vault is empty. Deposit spare gear or materials below.</div>`
+              : vault
+                  .map(
+                    (entry) => `
+                      <div class="row-card">
+                        <div class="row-card-top">
+                          <span class="row-card-title">${this._itemLabelHtml(entry.itemId)}</span>
+                          <span class="badge badge-gold">x${entry.qty}</span>
+                        </div>
+                        ${
+                          isOfficerOrLeader
+                            ? `<div class="row-card-actions">
+                                <button type="button" class="btn-hud" data-gvault-w="${this._esc(entry.itemId)}" data-qty="1">Withdraw 1</button>
+                                <button type="button" class="btn-hud" data-gvault-w="${this._esc(entry.itemId)}" data-qty="${entry.qty}">All</button>
+                              </div>`
+                            : `<div class="row-card-sub">Leaders &amp; Officers can withdraw items.</div>`
+                        }
+                      </div>
+                    `
+                  )
+                  .join('')
+          }
+        </div>
+
+        <div class="section-label">Deposit from Inventory</div>
+        <div class="list-stack" style="margin-bottom:10px">
+          ${
+            depositable.length === 0
+              ? `<div class="empty-hint">No depositable items in your inventory.</div>`
+              : depositable
+                  .map(
+                    (entry) => `
+                      <div class="row-card">
+                        <div class="row-card-top">
+                          <span class="row-card-title">${this._itemLabelHtml(entry.itemId)}</span>
+                          <span class="badge badge-coin">x${entry.qty}</span>
+                        </div>
+                        <div class="row-card-actions">
+                          <button type="button" class="btn-hud" data-gvault-d="${this._esc(entry.itemId)}" data-qty="1">Deposit 1</button>
+                          <button type="button" class="btn-hud" data-gvault-d="${this._esc(entry.itemId)}" data-qty="${entry.qty}">Deposit All</button>
+                        </div>
+                      </div>
+                    `
+                  )
+                  .join('')
+          }
+        </div>
+      `;
+    }
+
+    const nextSiegeText = this.siegeState?.active
+      ? `ACTIVE NOW in ${this.registry.zones.get(this.siegeState.zoneId)?.name || this.siegeState.zoneId}!`
+      : this.siegeState?.nextScheduledAt
+      ? `Next Scheduled Siege (${this.registry.zones.get(this.siegeState.nextZoneId)?.name || this.siegeState.nextZoneId}) in ${Math.max(1, Math.ceil((this.siegeState.nextScheduledAt - Date.now()) / 60000))}m`
+      : 'Territory Sieges run on scheduled realm intervals';
+
+    html += `
+      <div class="section-label">Realm Territories &amp; Siege Schedule</div>
+      <div class="empty-hint">${this._esc(nextSiegeText)}</div>
+      <div class="table-wrapper" tabindex="0" role="region" aria-label="Realm Territory Control">
+        <table class="realm-table">
+          <thead>
+            <tr>
+              <th scope="col">Zone</th>
+              <th scope="col">Controlling Guild / Faction</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${territories
+              .map(
+                (t) => `
+                  <tr>
+                    <td data-label="Zone">${this._esc(t.zoneName || t.zoneId)}</td>
+                    <td data-label="Controller">
+                      ${
+                        t.ownerGuildTag
+                          ? `<span class="badge badge-gold">[${this._esc(t.ownerGuildTag)}] ${this._esc(t.ownerGuildName)}</span>`
+                          : this._esc(t.ownerGuildName || 'Unclaimed')
+                      }
+                    </td>
+                  </tr>
+                `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    body.innerHTML = html;
+
+    body.querySelectorAll('[data-guild-join]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.GUILD_ACTION, {
+          mode: 'join',
+          guildId: btn.dataset.guildJoin,
+        });
+      });
+    });
+
+    body.querySelector('#guild-create-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = body.querySelector('#guild-name-input')?.value?.trim();
+      const tag = body.querySelector('#guild-tag-input')?.value?.trim();
+      if (!name || !tag) return;
+      this.network.send(ClientMsg.GUILD_ACTION, { mode: 'create', name, tag });
+    });
+
+    body.querySelector('#btn-guild-leave')?.addEventListener('click', () => {
+      this.network.send(ClientMsg.GUILD_ACTION, { mode: 'leave' });
+    });
+
+    body.querySelector('#guild-treasury-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const silver = Math.floor(Number(body.querySelector('#guild-treasury-amt')?.value) || 0);
+      if (silver > 0) {
+        this.network.send(ClientMsg.GUILD_ACTION, { mode: 'treasury_deposit', silver });
+      }
+    });
+
+    body.querySelector('#btn-guild-treasury-withdraw')?.addEventListener('click', () => {
+      const silver = Math.floor(Number(body.querySelector('#guild-treasury-amt')?.value) || 0);
+      if (silver > 0) {
+        this.network.send(ClientMsg.GUILD_ACTION, { mode: 'treasury_withdraw', silver });
+      }
+    });
+
+    body.querySelectorAll('[data-guild-rank]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.GUILD_ACTION, {
+          mode: btn.dataset.guildRank,
+          targetAccountKey: btn.dataset.key,
+        });
+      });
+    });
+
+    body.querySelectorAll('[data-guild-kick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.GUILD_ACTION, {
+          mode: 'kick',
+          targetAccountKey: btn.dataset.guildKick,
+        });
+      });
+    });
+
+    body.querySelectorAll('[data-gvault-w]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.GUILD_ACTION, {
+          mode: 'vault_withdraw',
+          itemId: btn.dataset.gvaultW,
+          qty: Number(btn.dataset.qty) || 1,
+        });
+      });
+    });
+
+    body.querySelectorAll('[data-gvault-d]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.network.send(ClientMsg.GUILD_ACTION, {
+          mode: 'vault_deposit',
+          itemId: btn.dataset.gvaultD,
+          qty: Number(btn.dataset.qty) || 1,
+        });
+      });
+    });
+  }
+
   _renderNpcStationTab(body, titleEl, subEl) {
     const npc = this.activeNpcId ? this.registry.npcs.get(this.activeNpcId) : null;
     if (!npc) {
@@ -1148,19 +1864,19 @@ export class HUDController {
             ? `<div class="row-card-sub">This location's vault is currently empty.</div>`
             : vault
                 .map((entry) => {
-                  const def = this.registry.items.get(entry.itemId);
+                  const def = this.registry.items.get(getBaseItemId(entry.itemId));
                   return `
                     <div class="row-card">
                       <div class="row-card-top">
-                        <span class="row-card-title">${def?.icon || '📦'} ${this._esc(def?.name || entry.itemId)}</span>
+                        <span class="row-card-title">${this._itemLabelHtml(entry.itemId)}</span>
                         <span class="badge badge-gold">x${entry.qty}</span>
                       </div>
                       <div class="row-card-actions">
-                        <button type="button" class="btn-hud" data-bank-w="${entry.itemId}" data-qty="1" data-note="0">Withdraw 1</button>
-                        <button type="button" class="btn-hud" data-bank-w="${entry.itemId}" data-qty="${entry.qty}" data-note="0">All</button>
+                        <button type="button" class="btn-hud" data-bank-w="${this._esc(entry.itemId)}" data-qty="1" data-note="0">Withdraw 1</button>
+                        <button type="button" class="btn-hud" data-bank-w="${this._esc(entry.itemId)}" data-qty="${entry.qty}" data-note="0">All</button>
                         ${
                           def?.stackable
-                            ? `<button type="button" class="btn-primary-sm" data-bank-w="${entry.itemId}" data-qty="${entry.qty}" data-note="1">Withdraw as Note</button>`
+                            ? `<button type="button" class="btn-primary-sm" data-bank-w="${this._esc(entry.itemId)}" data-qty="${entry.qty}" data-note="1">Withdraw as Note</button>`
                             : ''
                         }
                       </div>
@@ -1176,26 +1892,26 @@ export class HUDController {
         ${s.inventory.slots
           .map((entry) => {
             const noted = isNoteItemId(entry.itemId);
-            const baseId = fromNoteItemId(entry.itemId);
+            const baseId = getBaseItemId(entry.itemId);
             const def = this.registry.items.get(baseId);
             if (!def) return '';
             return `
               <div class="row-card">
                 <div class="row-card-top">
-                  <span class="row-card-title">${def.icon || '📦'} ${this._esc(def.name)} ${noted ? '(Bank Note)' : ''}</span>
+                  <span class="row-card-title">${this._itemLabelHtml(entry.itemId)}</span>
                   <span class="badge badge-coin">x${entry.qty}</span>
                 </div>
                 <div class="row-card-actions">
-                  <button type="button" class="btn-hud" data-bank-d="${entry.itemId}" data-qty="1">Deposit 1</button>
-                  <button type="button" class="btn-hud" data-bank-d="${entry.itemId}" data-qty="${entry.qty}">Deposit All</button>
+                  <button type="button" class="btn-hud" data-bank-d="${this._esc(entry.itemId)}" data-qty="1">Deposit 1</button>
+                  <button type="button" class="btn-hud" data-bank-d="${this._esc(entry.itemId)}" data-qty="${entry.qty}">Deposit All</button>
                   ${
                     !noted && def.stackable && def.category !== 'cargo'
-                      ? `<button type="button" class="btn-primary-sm" data-note-conv="note" data-item="${entry.itemId}" data-qty="${entry.qty}">To Note</button>`
+                      ? `<button type="button" class="btn-primary-sm" data-note-conv="note" data-item="${this._esc(entry.itemId)}" data-qty="${entry.qty}">To Note</button>`
                       : ''
                   }
                   ${
                     noted
-                      ? `<button type="button" class="btn-primary-sm" data-note-conv="unnote" data-item="${entry.itemId}" data-qty="${entry.qty}">Un-Note</button>`
+                      ? `<button type="button" class="btn-primary-sm" data-note-conv="unnote" data-item="${this._esc(entry.itemId)}" data-qty="${entry.qty}">Un-Note</button>`
                       : ''
                   }
                 </div>
@@ -1241,6 +1957,14 @@ export class HUDController {
   _renderMerchantStation(body, npc) {
     const s = this.state;
     body.innerHTML = `
+      <div class="row-card" style="margin-bottom:10px">
+        <div class="row-card-top">
+          <span class="row-card-title">⚖️ Player-Driven Regional Auction House</span>
+          <button type="button" class="btn-primary-sm" id="btn-jump-auction-house">Open Order Book</button>
+        </div>
+        <div class="row-card-sub">List Buy &amp; Sell orders directly with other players in this zone!</div>
+      </div>
+
       <div class="section-label">Sell Gathered Goods &amp; Gear (Your Silver: ${s.inventory.silver} Ag)</div>
       <div class="list-stack">
         ${
@@ -1248,7 +1972,7 @@ export class HUDController {
             ? `<div class="row-card-sub">Your bag is empty.</div>`
             : s.inventory.slots
                 .map((entry) => {
-                  const baseId = fromNoteItemId(entry.itemId);
+                  const baseId = getBaseItemId(entry.itemId);
                   const def = this.registry.items.get(baseId);
                   if (!def || def.category === 'cargo') return '';
                   const bonus = npc.regionalBonusItems?.[baseId] || 1.0;
@@ -1259,12 +1983,12 @@ export class HUDController {
                   return `
                     <div class="row-card">
                       <div class="row-card-top">
-                        <span class="row-card-title">${def.icon || '📦'} ${this._esc(def.name)} (x${entry.qty})</span>
+                        <span class="row-card-title">${this._itemLabelHtml(entry.itemId)} (x${entry.qty})</span>
                         <span class="badge ${bonus > 1.05 ? 'badge-safe' : 'badge-coin'}">${unitPrice} Ag/ea ${bonus > 1.05 ? '• +ARBITRAGE' : ''}</span>
                       </div>
                       <div class="row-card-actions">
-                        <button type="button" class="btn-primary-sm" data-sell="${entry.itemId}" data-qty="1">Sell 1</button>
-                        <button type="button" class="btn-hud" data-sell="${entry.itemId}" data-qty="${entry.qty}">Sell All (+${unitPrice * entry.qty} Ag)</button>
+                        <button type="button" class="btn-primary-sm" data-sell="${this._esc(entry.itemId)}" data-qty="1">Sell 1</button>
+                        <button type="button" class="btn-hud" data-sell="${this._esc(entry.itemId)}" data-qty="${entry.qty}">Sell All (+${unitPrice * entry.qty} Ag)</button>
                       </div>
                     </div>
                   `;
@@ -1296,6 +2020,10 @@ export class HUDController {
           .join('')}
       </div>
     `;
+
+    body.querySelector('#btn-jump-auction-house')?.addEventListener('click', () => {
+      this.openDrawer('market');
+    });
 
     body.querySelectorAll('[data-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1523,8 +2251,11 @@ export class HUDController {
       const parts = [];
       if (offer.silver > 0) parts.push(`${offer.silver} Silver`);
       for (const it of offer.items || []) {
-        const def = this.registry.items.get(fromNoteItemId(it.itemId));
-        parts.push(`${it.qty}x ${def?.name || it.itemId}${isNoteItemId(it.itemId) ? ' (Note)' : ''}`);
+        const def = this.registry.items.get(getBaseItemId(it.itemId));
+        const qi = this._qualityInfo(it.itemId);
+        parts.push(
+          `${it.qty}x ${def?.name || it.itemId}${qi ? ` [${qi.label}]` : ''}${isNoteItemId(it.itemId) ? ' (Note)' : ''}`
+        );
       }
       return parts.join(', ') || 'Nothing offered yet';
     };
@@ -1559,11 +2290,13 @@ export class HUDController {
         <div class="inv-grid">
           ${s.inventory.slots
             .map((entry) => {
-              const def = this.registry.items.get(fromNoteItemId(entry.itemId));
+              const def = this.registry.items.get(getBaseItemId(entry.itemId));
+              const qi = this._qualityInfo(entry.itemId);
               const untradeable =
                 !def || def.tradeable === false || disallowedCategories.has(def.category);
               return `
-                <button type="button" class="inv-cell" ${untradeable ? 'disabled title="Untradeable item"' : `data-trade-item="${entry.itemId}"`}>
+                <button type="button" class="inv-cell" ${untradeable ? 'disabled title="Untradeable item"' : `data-trade-item="${this._esc(entry.itemId)}"`}>
+                  ${qi ? `<span class="inv-quality-tag ${qi.key}">${this._esc(qi.short)}</span>` : ''}
                   <span class="slot-icon">${def?.icon || '📦'}</span>
                   <span class="inv-name">${this._esc(def?.name || entry.itemId)} (x${entry.qty})${untradeable ? ' 🔒' : ''}</span>
                 </button>

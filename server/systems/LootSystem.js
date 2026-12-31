@@ -1,4 +1,4 @@
-import { distance2D, fromNoteItemId } from '../../shared/rules/Formulas.js';
+import { distance2D, getBaseItemId } from '../../shared/rules/Formulas.js';
 import { EQUIP_SLOTS } from '../../shared/rules/LoadoutResolver.js';
 import {
   addItemToContainer,
@@ -17,6 +17,7 @@ export class LootSystem {
     registry,
     equipmentSystem = null,
     partySystem = null,
+    worldState = null,
     notifyPlayer,
     syncPrivateState,
   }) {
@@ -24,6 +25,7 @@ export class LootSystem {
     this.registry = registry;
     this.equipmentSystem = equipmentSystem;
     this.partySystem = partySystem;
+    this.worldState = worldState;
     this.notifyPlayer = notifyPlayer;
     this.syncPrivateState = syncPrivateState;
   }
@@ -75,7 +77,7 @@ export class LootSystem {
 
       for (const entry of inv.slots) {
         if (!entry || entry.qty <= 0) continue;
-        const def = this.registry.items.get(fromNoteItemId(entry.itemId));
+        const def = this.registry.items.get(getBaseItemId(entry.itemId));
         if (!def || def.tradeable === false || def.category === 'cargo') continue;
         if (entry.qty > 1) {
           stackEntries.push({ itemId: entry.itemId, qty: entry.qty });
@@ -114,7 +116,7 @@ export class LootSystem {
       for (const slot of EQUIP_SLOTS) {
         const equippedId = equip[slot];
         if (!equippedId) continue;
-        const def = this.registry.items.get(equippedId);
+        const def = this.registry.items.get(getBaseItemId(equippedId));
         if (!def || def.tradeable === false || def.category === 'cargo') continue;
         droppedItems.push({ itemId: equippedId, qty: 1 });
         equip[slot] = null;
@@ -150,6 +152,16 @@ export class LootSystem {
       ownerName: pKiller?.name || null,
       ownerPriorityUntil: killerIsPlayer ? now + (bagCfg.ownerPriorityMs ?? 20000) : 0,
       expiresAt: now + (bagCfg.despawnMs ?? 120000),
+      silver: droppedSilver,
+      items: droppedItems,
+    });
+
+    this.worldState?.recordLedgerEvent({
+      kind: 'loot_drop',
+      zoneId,
+      deathRule,
+      killerId: killerIsPlayer ? killerId : null,
+      victimId,
       silver: droppedSilver,
       items: droppedItems,
     });

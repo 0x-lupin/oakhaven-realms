@@ -93,8 +93,78 @@
     "strikeDecayPerSec": 2,
     "warnThrottleMs": 2000
   },
+  "crafting": {
+    "qualityCategories": ["weapon", "offhand", "armor", "bag", "tool"],
+    "levelWeightBonusPerLevel": 0.04,
+    "qualities": {
+      "normal": {
+        "label": "Normal",
+        "shortTag": "",
+        "ipBonus": 0,
+        "statMult": 1.0,
+        "weight": 62.0,
+        "color": "#cfd8e3"
+      },
+      "good": {
+        "label": "Good",
+        "shortTag": "Good",
+        "ipBonus": 20,
+        "statMult": 1.04,
+        "weight": 24.0,
+        "color": "#7fd486"
+      },
+      "outstanding": {
+        "label": "Outstanding",
+        "shortTag": "Outst.",
+        "ipBonus": 50,
+        "statMult": 1.1,
+        "weight": 10.0,
+        "color": "#64b5f6"
+      },
+      "excellent": {
+        "label": "Excellent",
+        "shortTag": "Excel.",
+        "ipBonus": 85,
+        "statMult": 1.17,
+        "weight": 3.2,
+        "color": "#c77dff"
+      },
+      "masterpiece": {
+        "label": "Masterpiece",
+        "shortTag": "Master",
+        "ipBonus": 130,
+        "statMult": 1.26,
+        "weight": 0.8,
+        "color": "#f6c453"
+      }
+    }
+  },
+  "market": {
+    "taxRate": 0.04,
+    "territoryTaxShare": 0.25,
+    "maxOrdersPerPlayer": 20,
+    "minPrice": 1,
+    "maxPrice": 1000000,
+    "orderExpiryMs": 604800000
+  },
+  "guild": {
+    "maxMembers": 30,
+    "createCostSilver": 150,
+    "maxVaultSlots": 64,
+    "inviteExpiryMs": 60000,
+    "siegeFriendlyFire": false
+  },
   "worldEvents": {
     "siege": {
+      "schedule": {
+        "enabled": true,
+        "intervalMs": 1800000,
+        "durationMs": 300000,
+        "announceLeadMs": 60000,
+        "targetZones": ["oakhaven_city", "ashen_wastes"],
+        "killScore": 10,
+        "captureTickScore": 5
+      },
       "defaultRulesPatch": {
         "pvpMode": "siege",
         "deathRule": "partial_loot",

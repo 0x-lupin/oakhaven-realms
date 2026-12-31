@@ -150,5 +150,46 @@
       { "itemId": "river_trout", "qty": 1 }
     ],
     "output": { "itemId": "golden_feast", "qty": 1 }
+  },
+  {
+    "id": "forge_nightblade_daggers",
+    "name": "Forge Nightblade Twin Daggers",
+    "skill": "crafting",
+    "levelReq": 3,
+    "stationType": "forge",
+    "xp": 150,
+    "ingredients": [
+      { "itemId": "sunsteel_bar", "qty": 2 },
+      { "itemId": "shadow_shard", "qty": 2 },
+      { "itemId": "cured_leather", "qty": 1 }
+    ],
+    "output": { "itemId": "nightblade_daggers", "qty": 1 }
+  },
+  {
+    "id": "craft_lifebloom_staff",
+    "name": "Carve Lifebloom Elder Staff",
+    "skill": "crafting",
+    "levelReq": 3,
+    "stationType": "workbench",
+    "xp": 155,
+    "ingredients": [
+      { "itemId": "oak_heartwood", "qty": 3 },
+      { "itemId": "shadow_shard", "qty": 2 }
+    ],
+    "output": { "itemId": "lifebloom_staff", "qty": 1 }
+  },
+  {
+    "id": "craft_glacial_staff",
+    "name": "Bind Glacial Spire Staff",
+    "skill": "crafting",
+    "levelReq": 3,
+    "stationType": "workbench",
+    "xp": 160,
+    "ingredients": [
+      { "itemId": "oak_heartwood", "qty": 2 },
+      { "itemId": "sunsteel_bar", "qty": 2 },
+      { "itemId": "shadow_shard", "qty": 2 }
+    ],
+    "output": { "itemId": "glacial_staff", "qty": 1 }
   }
 ]

@@ -1,5 +1,5 @@
 import {
-  fromNoteItemId,
+  getBaseItemId,
   isNoteItemId,
   levelFromXp,
 } from '../../shared/rules/Formulas.js';
@@ -8,16 +8,17 @@ import { EQUIP_SLOTS } from '../../shared/rules/LoadoutResolver.js';
 export const MAX_INVENTORY_SLOTS = 32;
 
 /**
- * Resolve base item definition even if `itemId` is a Bank Note (`note:<baseId>`).
+ * Resolve base item definition even if `itemId` is a Bank Note (`note:<baseId>`)
+ * or quality-encoded crafted gear (`<baseId>@<quality>`).
  */
 export function getItemDef(registry, itemId) {
-  const baseId = fromNoteItemId(itemId);
+  const baseId = getBaseItemId(itemId);
   return registry.items.get(baseId);
 }
 
 export function isStackableItem(registry, itemId) {
   if (isNoteItemId(itemId)) return true;
-  const def = registry.items.get(itemId);
+  const def = registry.items.get(getBaseItemId(itemId));
   return Boolean(def?.stackable);
 }
 
@@ -104,7 +105,7 @@ export function computeTotalWeight(inventorySlots = [], equipment = {}, registry
       weight += noteWeight * entry.qty;
       continue;
     }
-    const def = registry.items.get(entry.itemId);
+    const def = registry.items.get(getBaseItemId(entry.itemId));
     if (def) {
       weight += (def.weight || 0) * entry.qty;
     }
@@ -114,7 +115,7 @@ export function computeTotalWeight(inventorySlots = [], equipment = {}, registry
     if (slot === 'mount') continue;
     const itemId = equipment[slot];
     if (!itemId) continue;
-    const def = registry.items.get(itemId);
+    const def = registry.items.get(getBaseItemId(itemId));
     if (def) weight += def.weight || 0;
   }
 

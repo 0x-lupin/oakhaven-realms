@@ -117,6 +117,57 @@
     "description": "Masterwork T4 two-handed claymore forged from rare Sunsteel Bars."
   },
   {
+    "id": "nightblade_daggers",
+    "name": "Nightblade Twin Daggers",
+    "category": "weapon",
+    "slot": "mainHand",
+    "twoHanded": true,
+    "tier": 4,
+    "itemPower": 1020,
+    "weight": 2.2,
+    "value": 310,
+    "icon": "🗡️",
+    "modelId": "daggers_nightblade",
+    "color": "#9b5de5",
+    "stats": { "attackPower": 34, "moveSpeedBonus": 0.45 },
+    "skills": ["shadow_slash", "smoke_vanish", "eviscerate"],
+    "description": "Tier-4 twin assassin blades granting Shadow Slash bleed, Smoke Vanish stealth, and Eviscerate execute dash."
+  },
+  {
+    "id": "lifebloom_staff",
+    "name": "Lifebloom Elder Staff",
+    "category": "weapon",
+    "slot": "mainHand",
+    "twoHanded": true,
+    "tier": 4,
+    "itemPower": 1030,
+    "weight": 3.0,
+    "value": 325,
+    "icon": "🌸",
+    "modelId": "staff_lifebloom",
+    "color": "#40d98c",
+    "stats": { "attackPower": 24, "maxHp": 45, "maxEnergy": 45 },
+    "skills": ["thorn_lash", "living_bloom", "sanctuary_pulse"],
+    "description": "Tier-4 nature healer greatstaff empowering party-wide HoT blooms, AoE cleanse, and ward shields."
+  },
+  {
+    "id": "glacial_staff",
+    "name": "Glacial Spire Staff",
+    "category": "weapon",
+    "slot": "mainHand",
+    "twoHanded": true,
+    "tier": 4,
+    "itemPower": 1040,
+    "weight": 3.2,
+    "value": 335,
+    "icon": "❄️",
+    "modelId": "staff_glacial",
+    "color": "#5ce1e6",
+    "stats": { "attackPower": 33, "maxEnergy": 40, "armor": 10 },
+    "skills": ["ice_shard", "blizzard_zone", "frozen_prison"],
+    "description": "Tier-4 frost control greatstaff wielding Ice Shard skillshots, Blizzard slow zones, and Frozen Prison stuns."
+  },
+  {
     "id": "soldier_helm",
     "name": "Vanguard Plate Helm",
     "category": "armor",
@@ -488,6 +539,17 @@
     "description": "Trophy core recovered from the Obsidian Warden raid boss."
   },
   {
+    "id": "shadow_shard",
+    "name": "Ashen Shadow Shard",
+    "category": "material",
+    "stackable": true,
+    "weight": 1.8,
+    "value": 64,
+    "icon": "🔮",
+    "color": "#9b5de5",
+    "description": "Crystallized void mineral mined in the full-loot Ashen Wastes. Used to forge Tier-4 weapons."
+  },
+  {
     "id": "caravan_crate",
     "name": "Sealed Royal Supply Crate",
     "category": "cargo",
@@ -498,6 +560,18 @@
     "icon": "📦",
     "color": "#9c7040",
     "description": "Heavy 65 kg caravan cargo! Mount your Sturdy Transport Ox and deliver to the Frontier Outpost Broker."
+  },
+  {
+    "id": "wastes_relic_crate",
+    "name": "War-Chest Relic Manifest",
+    "category": "cargo",
+    "tradeable": false,
+    "stackable": true,
+    "weight": 70.0,
+    "value": 25,
+    "icon": "🧰",
+    "color": "#a83852",
+    "description": "Heavy 70 kg full-loot war-chest cargo! Haul through Whispering Wilds into Ashen Wastes for 420 Silver."
   },
   {
     "id": "grilled_trout",

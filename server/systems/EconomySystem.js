@@ -2,6 +2,7 @@ import { GameEvents, ServerMsg } from '../../shared/core/Protocol.js';
 import {
   distance2D,
   fromNoteItemId,
+  getBaseItemId,
   isNoteItemId,
   toNoteItemId,
 } from '../../shared/rules/Formulas.js';
@@ -22,10 +23,19 @@ import {
  * 5. Two-Phase Atomic Player-to-Player Trading with item aggregation & proximity checks
  */
 export class EconomySystem {
-  constructor({ ecs, registry, events = null, notifyPlayer, sendToPlayer, syncPrivateState }) {
+  constructor({
+    ecs,
+    registry,
+    events = null,
+    worldState = null,
+    notifyPlayer,
+    sendToPlayer,
+    syncPrivateState,
+  }) {
     this.ecs = ecs;
     this.registry = registry;
     this.events = events;
+    this.worldState = worldState;
     this.notifyPlayer = notifyPlayer;
     this.sendToPlayer = sendToPlayer;
     this.syncPrivateState = syncPrivateState;
@@ -210,7 +220,7 @@ export class EconomySystem {
       const sellQty = Math.min(have, amount);
       if (sellQty <= 0) return { ok: false, reason: 'Item not in inventory' };
 
-      const baseId = fromNoteItemId(itemId);
+      const baseId = getBaseItemId(itemId);
       const def = this.registry.items.get(baseId);
       if (!def || def.category === 'cargo') {
         return { ok: false, reason: 'Contract cargo must be delivered to the Caravan Receiver' };
@@ -345,7 +355,7 @@ export class EconomySystem {
       return { ok: false, reason: 'Invalid item' };
     }
     const noted = isNoteItemId(itemId);
-    const baseId = fromNoteItemId(itemId);
+    const baseId = getBaseItemId(itemId);
     const def = this.registry.items.get(baseId);
     if (!def) {
       return { ok: false, reason: 'Unknown item' };
@@ -651,6 +661,18 @@ export class EconomySystem {
 
     this.notifyPlayer?.(session.aId, `Trade completed with ${session.bName}!`, 'success');
     this.notifyPlayer?.(session.bId, `Trade completed with ${session.aName}!`, 'success');
+    this.worldState?.recordLedgerEvent({
+      kind: 'p2p_trade',
+      tradeId: session.tradeId,
+      zoneId: session.zoneId,
+      aId: session.aId,
+      aName: session.aName,
+      bId: session.bId,
+      bName: session.bName,
+      aOffer: offA,
+      bOffer: offB,
+    });
+
     this.syncPrivateState?.(session.aId);
     this.syncPrivateState?.(session.bId);
     return { ok: true };

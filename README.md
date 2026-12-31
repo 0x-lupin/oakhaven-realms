@@ -1,25 +1,31 @@
 # Oakhaven Realms
 
-A **multiplayer-first, classless, low-poly Three.js sandbox MMORPG** inspired by *Albion Online* and *RuneScape*, built with pure HTML/CSS/JS (native ES Modules, no Vite, no TypeScript), Three.js, an authoritative Node.js ECS server, Firebase Authentication (Google Sign-In), Cloud Firestore Enterprise, and Google Cloud Run.
+[![CI](https://github.com/0x-lupin/oakhaven-realms/actions/workflows/ci.yml/badge.svg)](https://github.com/0x-lupin/oakhaven-realms/actions/workflows/ci.yml)
+
+**Live Realm:** [https://oakhaven-realms.cloud.run](https://oakhaven-realms.cloud.run)
+
+A **multiplayer-first, classless, low-poly Three.js sandbox MMORPG** inspired by *Albion Online* and *RuneScape*, built with pure HTML/CSS/JS (native ES Modules, no Vite, no TypeScript, zero extra runtime dependencies), Three.js, an authoritative Node.js ECS server, Firebase Authentication (Google Sign-In), Cloud Firestore Enterprise, and Google Cloud Run.
 
 ## Highlights
 
-- **Classless RPG ("You Are What You Wear"):** Stats, Item Power (IP) with zone soft-caps, 6-slot active skill hotbar, tool bonuses, and 3D equipment/cosmetic appearances are computed dynamically from equipped gear in [`LoadoutResolver.js`](shared/rules/LoadoutResolver.js).
-- **Strictly Data-Driven Architecture:** Lightweight ECS ([`ECS.js`](shared/core/ECS.js)), decoupled [`EventBus.js`](shared/core/EventBus.js), and validated immutable JSON registries in [`shared/data/`](shared/data/) (`gameplay.json`, `items.json`, `skills.json`, `nodes.json`, `recipes.json`, `mobs.json`, `npcs.json`, `zones.json`).
-- **3D Low-Poly Engine + `.glb` Drop-In Support:** [`AssetManager.js`](client/core/AssetManager.js) automatically loads `/assets/models/<modelId>.glb` files when present and falls back to hierarchical flat-shaded low-poly rigs (pelvis → hip-pivoted legs → waist-pivoted torso → shoulder-pivoted arms with `leftHand`/`rightHand` sockets, animated 4-legged Ox & Steed mounts, physical zone portals/gates, and ground `LootBag` meshes).
-- **Seamless 3rd-Person ↔ 1st-Person Camera & Unified Controls:** Smooth orbit camera that transitions into first-person when zoomed all the way in (scroll wheel or pinch), with unified Desktop (`WASD` + Mouse) and Mobile/Tablet (virtual joystick + touch look + pinch zoom) controls.
-- **Cozy Life Skills, Economy & PvPvE Combat:**
-  - Multi-charge gathering & fishing nodes with animations, XP curves, and leveling (`1–99`)
-  - Station-proximity crafting with Albion-style City Resource Return Rate (RRR)
-  - Location-keyed city banks, weightless Bank Notes, two-tier active/passive hauling weight (Transport Ox vs. bags), physical Caravan Gate hauling contracts, and two-phase atomic P2P trading (`request` → `accept` → `offer` → `confirm`)
-  - Composable live zone rules (`safe`, `flagged`, `arena`, `siege`), collision-stepped homing dashes (`stepDash`), skillshot projectiles, ground AoE telegraphs, DoT/HoT/CC status effects (`isPurgeable`/`isCleanseable`), data-driven death `LootBag` drops (`safe` / `knockdown` / `partial_loot` / `full_loot`) with killer/party priority windows, invite-verified co-op raid parties with mid-encounter difficulty lockout, and admin-verified City Siege events
+- **Classless RPG ("You Are What You Wear"):** Stats, Item Power (IP) with zone soft-caps, Crafting Quality Tiers (`Normal` → `Good` → `Outstanding` → `Excellent` → `Masterpiece` up to `+130 IP` / `1.26x` stats), 6-slot active skill hotbar, tool bonuses, and 3D equipment/cosmetic appearances are computed dynamically in [`LoadoutResolver.js`](shared/rules/LoadoutResolver.js).
+- **Expanded Weapon Trees & Full-Loot Endgame Zone:**
+  - T4 **Nightblade Twin Daggers** (Shadow Slash bleed, Smoke Vanish stealth + mob evasion, Eviscerate execute crit below 40% HP)
+  - T4 **Lifebloom Elder Staff** (Thorn Lash, Living Bloom party heal + HoT, Sanctuary Pulse AoE cleanse & armor ward)
+  - T4 **Glacial Spire Staff** (Ice Shard chill skillshot, Blizzard Zone AoE slow, Frozen Prison stun)
+  - **Ashen Wastes** (`ashen_wastes`): full-loot open-PvP zone connected via physical Caravan Gates with T4 Shadow Crystal Veins, Ashen Waste Reavers, Ashen Dread Warlord raid boss, War Vault, Black-Market Broker, and high-risk full-loot caravan hauling contracts
+- **Regional Player-Driven Auction House ([`MarketSystem.js`](server/systems/MarketSystem.js)):** Location-keyed Buy & Sell limit order books per zone with automatic price-time matching, price-improvement refunds, claimable escrow payouts, 4% market tax, and 25% territory guild tax share.
+- **Guilds, Shared Vault/Treasury & Scheduled City Sieges ([`GuildSystem.js`](server/systems/GuildSystem.js), [`SiegeScheduler.js`](server/systems/SiegeScheduler.js)):**
+  - Guild creation, invite-only membership, leader/officer/member ranks, shared Guild Vault & Silver Treasury, `[TAG]` nameplates, and Siege friendly-fire protection
+  - Automated scheduled Territory Sieges with live guild kill scoreboards (`ServerMsg.SIEGE_STATE`) that award persistent zone Territory Ownership and regional market tax revenue on victory
+- **Shared World Persistence, Economy Audit Ledger & Shard Coordinator ([`WorldStateStore.js`](server/world/WorldStateStore.js)):** Atomic Firestore `runTransaction` commits (and atomic temp-file/rename local persistence for tests) for market orders, payouts, guilds, territories, an append-only `economyLedger` audit trail, and multi-instance shard presence heartbeats surfaced on `/api/health`.
+- **3D Low-Poly `.glb` Assets + Web Audio SFX & Combat Juice:**
+  - Generated glTF 2.0 `.glb` assets in [`assets/models/`](assets/models/) built by [`scripts/build-glb-assets.mjs`](scripts/build-glb-assets.mjs) (`sword_broadiron`, `greatsword_sunsteel`, `daggers_nightblade`, `staff_lifebloom`, `staff_glacial`, `shield_buckler`, `loot_bag`, `node_shadow_crystal`) served via `/api/models` with automatic procedural fallback in [`AssetManager.js`](client/core/AssetManager.js)
+  - Synthesized Web Audio API SFX ([`AudioManager.js`](client/core/AudioManager.js)) with HUD mute toggle, hit-flash recoil, execute crits, stealth visibility, and trauma camera shake ([`CameraController.js`](client/systems/CameraController.js))
 - **Authoritative Anti-Cheat & Security Hardening:**
-  - Server-authoritative simulation (`20 Hz`) with per-session multi-bucket token-bucket rate limiting ([`RateLimiter.js`](server/network/RateLimiter.js)) across WebSocket and HTTP RPC sessions
-  - Two-phase P2P trade escrow with item aggregation (anti-dupe), tradeability/cargo enforcement, and proximity/zone/death auto-cancellation
-  - Combat-lock travel and PvP-unflag enforcement, physical portal/gate proximity enforcement for cargo haulers, and obstacle/bounds substep collision for homing dashes
-  - Server-verified Firebase Auth (`verifyIdToken`) admin allowlist via `ADMIN_UIDS` / `ADMIN_EMAILS` (requiring verified email) for City Siege control
-- **Cloud Persistence & Accounts:** Google Sign-In via Firebase Auth (verified server-side via Firebase Admin SDK `verifyIdToken`), server-authoritative character saves in Cloud Firestore (`characters/{uid}`), and an in-game Adventurer Journal & public Oakhaven Tavern Board (`adventurerNotes`) protected by hardened `firestore.rules`.
-- **Dual-Transport Networking:** Native RFC 6455 WebSocket server ([`WebSocketServer.js`](server/network/WebSocketServer.js)) with delta-compressed snapshots, client-side movement prediction, and automatic HTTP RPC polling fallback ([`HttpPollingBridge.js`](server/network/HttpPollingBridge.js)) with batch-size enforcement for HTTP-only proxies.
+  - Server-authoritative simulation (`20 Hz`) with per-session token-bucket rate limiting ([`RateLimiter.js`](server/network/RateLimiter.js)), two-phase P2P trade escrow, combat-lock travel/unflag guards, physical Caravan Gate checks, substep collision dashes (`stepDash`), and verified Firebase Auth admin allowlist (`ADMIN_UIDS` / `ADMIN_EMAILS`)
+  - Independently audited **5/5** [`firestore.rules`](firestore.rules) isolating all six server-authoritative collections (`worldMarketOrders`, `worldMarketPayouts`, `guilds`, `territories`, `economyLedger`, `shards`) from direct client SDK access while protecting `/characters/{uid}` and `/adventurerNotes/{noteId}`
+- **Dual-Transport Networking:** Native RFC 6455 WebSocket server ([`WebSocketServer.js`](server/network/WebSocketServer.js)) with delta snapshots, client prediction, and automatic HTTP RPC polling fallback ([`HttpPollingBridge.js`](server/network/HttpPollingBridge.js)).
 
 ## Controls
 
@@ -31,38 +37,42 @@ A **multiplayer-first, classless, low-poly Three.js sandbox MMORPG** inspired by
 | `1–6` or `Q E R F C V` | Cast equipped gear skills |
 | `Space` / Click Target | Gather, Fish, Claim Loot Bag, Enter Gate, or Open NPC Station |
 | `Z` | Mount / Dismount Transport Ox |
-| `I` / `B` | Gear, Cosmetics & Inventory |
+| `I` / `B` | Gear, Quality Badges, Cosmetics & Inventory |
 | `K` | Skills & Crafting |
 | `M` | Realm Travel & Raid Party |
 
-## Local Development, Admin Config & Tests
+## Local Development, Asset Generation & Tests
 
 ```bash
 npm install
-npm test     # Runs 17 automated multi-client WebSocket, HTTP RPC, and anti-cheat integration tests
-npm start    # Starts authoritative server on http://localhost:8080 (or PORT env var)
+node scripts/build-glb-assets.mjs   # Regenerate low-poly glTF 2.0 .glb assets in assets/models/
+npm test                            # Runs 25 automated multi-client WebSocket, HTTP RPC, market, guild, siege & persistence tests
+npm start                           # Starts authoritative server on http://localhost:8080 (or PORT env var)
 ```
 
-Optional environment variables for server-verified Realm Warden (admin) privileges:
+Optional environment variables:
 - `ADMIN_UIDS` — comma-separated Firebase Auth UIDs allowed to declare/end City Sieges
 - `ADMIN_EMAILS` — comma-separated verified email addresses allowed to declare/end City Sieges
+- `SHARD_ID` / `SHARD_ZONES` — optional shard coordinator identifier and assigned zone list
 
 ## Project Layout
 
 ```text
-├── shared/        # Single source of truth imported by both server and client
-│   ├── core/      # ECS, EventBus, Registry, Protocol
-│   ├── rules/     # Formulas (IP, RRR, XP, movement, stepDash) & LoadoutResolver
-│   └── data/      # Data-driven JSON registries (gameplay, items, skills, nodes, recipes, mobs, npcs, zones)
-├── server/        # Authoritative 20 Hz Node.js simulation + WebSocket/HTTP server
-│   ├── network/   # WebSocketServer, HttpPollingBridge, StaticServer, RateLimiter, NetworkManager
-│   ├── world/     # DataLoader, ZoneManager, FirebaseAdmin, PersistenceStore
-│   └── systems/   # Movement, Equipment, Gathering, Combat, Loot, Crafting, Economy, Party, AI
-├── client/        # Pure HTML/CSS/JS + Three.js ES Module client (no build step)
-│   ├── core/      # GameClient, NetworkClient, FirebaseClient, AssetManager
-│   ├── systems/   # CameraController, InputController, EntityRenderer
-│   └── ui/        # HUDController
-├── assets/        # Vendored Three.js / Firebase ESM bundles + drop-in .glb models directory
+├── .github/workflows/ci.yml  # Automated JSON, syntax, and 25-test CI pipeline
+├── shared/                   # Single source of truth imported by both server and client
+│   ├── core/                 # ECS, EventBus, Registry, Protocol
+│   ├── rules/                # Formulas (IP, quality tiers, RRR, XP, movement, stepDash) & LoadoutResolver
+│   └── data/                 # Data-driven JSON registries (gameplay, items, skills, nodes, recipes, mobs, npcs, zones)
+├── server/                   # Authoritative 20 Hz Node.js simulation + WebSocket/HTTP server
+│   ├── network/              # WebSocketServer, HttpPollingBridge, StaticServer, RateLimiter, NetworkManager
+│   ├── world/                # DataLoader, ZoneManager, FirebaseAdmin, PersistenceStore, WorldStateStore
+│   └── systems/              # Movement, Equipment, Gathering, Combat, Loot, Crafting, Economy, Market, Guild, SiegeScheduler, Party, AI
+├── client/                   # Pure HTML/CSS/JS + Three.js ES Module client (no build step)
+│   ├── core/                 # GameClient, NetworkClient, FirebaseClient, AssetManager, AudioManager
+│   ├── systems/              # CameraController, InputController, EntityRenderer
+│   └── ui/                   # HUDController (Market, Guild, Siege, Gear, Skills, Craft, Bank, Travel, Journal)
+├── scripts/                  # Zero-dependency glTF 2.0 .glb asset generator
+├── assets/                   # Vendored Three.js / Firebase ESM bundles + generated .glb models
 ├── firestore.rules
 ├── firebase-blueprint.json
 └── tests/integration.test.js

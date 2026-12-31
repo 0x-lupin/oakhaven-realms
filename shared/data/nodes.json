@@ -101,5 +101,23 @@
     "loot": [
       { "itemId": "golden_carp", "min": 1, "max": 2, "chance": 1.0 }
     ]
+  },
+  {
+    "id": "shadow_crystal_vein",
+    "name": "Shadow Crystal Geode",
+    "skill": "mining",
+    "toolType": "mining",
+    "levelReq": 3,
+    "maxCharges": 4,
+    "gatherDurationMs": 3300,
+    "respawnMs": 26000,
+    "xp": 95,
+    "animation": "mine",
+    "modelId": "node_shadow_crystal",
+    "color": "#9b5de5",
+    "loot": [
+      { "itemId": "shadow_shard", "min": 1, "max": 2, "chance": 1.0 },
+      { "itemId": "sunsteel_ore", "min": 1, "max": 1, "chance": 0.45 }
+    ]
   }
 ]

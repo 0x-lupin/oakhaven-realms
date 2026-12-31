@@ -64,7 +64,8 @@
       "sunsteel_ore": 1.45,
       "oak_heartwood": 1.4,
       "golden_carp": 1.4,
-      "citadel_relic": 1.35
+      "citadel_relic": 1.35,
+      "shadow_shard": 1.55
     },
     "stock": [
       "novice_sword",
@@ -92,7 +93,7 @@
     ],
     "modelId": "npc_merchant",
     "color": "#c9963b",
-    "dialogue": "Equip different weapons and armor to reshape your class on the fly! We pay +40% premium for frontier resources hauled here."
+    "dialogue": "Equip different weapons and armor to reshape your class on the fly! We also host the Oakhaven Regional Auction House."
   },
   {
     "id": "caravan_master_hale",
@@ -112,17 +113,29 @@
         "rewardSilver": 195,
         "rewardXp": 95,
         "description": "Haul 1 Sealed Royal Supply Crate (65 kg) from Oakhaven to Quartermaster Senna in Whispering Wilds. Tip: Mount your Sturdy Transport Ox!"
+      },
+      {
+        "id": "contract_wastes_relics",
+        "name": "Ashen Wastes War-Chest Run (Full-Loot)",
+        "cargoItemId": "wastes_relic_crate",
+        "cargoQty": 1,
+        "destZoneId": "ashen_wastes",
+        "destNpcId": "wastes_broker_kaelen",
+        "depositSilver": 60,
+        "rewardSilver": 420,
+        "rewardXp": 190,
+        "description": "High-risk full-loot caravan haul through Whispering Wilds into Ashen Wastes! Deliver to Black-Market Broker Kaelen for 420 Silver."
       }
     ],
     "modelId": "npc_caravan",
     "color": "#b07d48",
-    "dialogue": "Got a Sturdy Transport Ox? Sign a caravan manifest and haul heavy supply crates to the Frontier Outpost for rich Silver!"
+    "dialogue": "Got a Sturdy Transport Ox? Sign a caravan manifest and haul heavy supply crates through physical gates for rich Silver!"
   },
   {
     "id": "outpost_quartermaster",
     "name": "Quartermaster Senna",
     "role": "caravan_dest",
-    "title": "Frontier Caravan Receiver & Market",
+    "title": "Frontier Caravan Receiver & Regional Market",
     "interactRange": 4.2,
     "buyMultiplier": 1.1,
     "sellMultiplier": 0.55,
@@ -135,7 +148,7 @@
     ],
     "modelId": "npc_quartermaster",
     "color": "#6f9c76",
-    "dialogue": "Deliver Oakhaven Caravan Crates right here for full Silver payout! Note: raw frontier ore sells cheaper here than back in Oakhaven."
+    "dialogue": "Deliver Oakhaven Caravan Crates right here or trade on the Frontier Regional Auction House!"
   },
   {
     "id": "arena_master_kael",
@@ -143,9 +156,43 @@
     "role": "portal_master",
     "title": "Expedition & Arena Gatekeeper",
     "interactRange": 4.5,
-    "destinations": ["whispering_wilds", "crimson_arena", "obsidian_citadel"],
+    "destinations": ["whispering_wilds", "crimson_arena", "obsidian_citadel", "ashen_wastes"],
     "modelId": "npc_arenamaster",
     "color": "#c9493b",
-    "dialogue": "Step into Whispering Wilds to gather and haul, Crimson Arena for IP-capped PvP (cosmetics & mounts disabled), or Obsidian Citadel for raid bosses!"
+    "dialogue": "Step into Whispering Wilds to gather and haul, Crimson Arena for IP-capped PvP, Obsidian Citadel for raid bosses, or Ashen Wastes for full-loot PvP!"
+  },
+  {
+    "id": "wastes_banker_vorn",
+    "name": "Ironvault Vorn",
+    "role": "banker",
+    "title": "Ashen Outpost War Vault",
+    "interactRange": 4.2,
+    "modelId": "npc_banker",
+    "color": "#946b8f",
+    "dialogue": "Stash your Shadow Shards and full-loot spoils here before rival raiders catch you!"
+  },
+  {
+    "id": "wastes_broker_kaelen",
+    "name": "Black-Market Broker Kaelen",
+    "role": "caravan_dest",
+    "title": "Ashen Wastes Smuggler Market & Receiver",
+    "interactRange": 4.2,
+    "buyMultiplier": 1.2,
+    "sellMultiplier": 0.85,
+    "regionalBonusItems": {
+      "grilled_trout": 1.5,
+      "golden_feast": 1.6,
+      "copper_bar": 1.35,
+      "birch_plank": 1.35
+    },
+    "stock": [
+      "golden_feast",
+      "sunsteel_pickaxe",
+      "swift_steed",
+      "merchant_satchel"
+    ],
+    "modelId": "npc_merchant",
+    "color": "#b8435e",
+    "dialogue": "Rations and crafted gear fetch a fortune out here in the Ashen Wastes. Check our Regional Auction Book!"
   }
 ]

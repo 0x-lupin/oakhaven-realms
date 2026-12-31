@@ -417,6 +417,7 @@ export class AssetManager {
       boss.position.set(-0.13, 0.04, 0.05);
       disc.castShadow = true;
       g.add(disc, boss);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
@@ -427,21 +428,50 @@ export class AssetManager {
       );
       book.position.set(-0.06, 0.02, 0.1);
       g.add(book);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
-    if (modelId === 'staff_ember' || modelId === 'staff_verdant') {
+    if (
+      modelId === 'staff_ember' ||
+      modelId === 'staff_verdant' ||
+      modelId === 'staff_lifebloom' ||
+      modelId === 'staff_glacial'
+    ) {
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 1.55, 6), woodMat);
       shaft.rotation.x = Math.PI / 2;
       shaft.position.set(0, 0, 0.35);
       shaft.castShadow = true;
-      const gemColor = modelId === 'staff_ember' ? '#ff6a2b' : '#4ee089';
+      const gemColor =
+        modelId === 'staff_ember'
+          ? '#ff6a2b'
+          : modelId === 'staff_glacial'
+            ? '#5ce1e6'
+            : modelId === 'staff_lifebloom'
+              ? '#54f09d'
+              : '#4ee089';
       const orb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.OctahedronGeometry(0.15, 0),
         this.mat(gemColor, { roughness: 0.25, emissive: gemColor })
       );
       orb.position.set(0, 0, 1.16);
       g.add(shaft, orb);
+      this._tryUpgradeWithGlb(modelId, g);
+      return g;
+    }
+
+    if (modelId === 'daggers_nightblade') {
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.18, 6), woodMat);
+      grip.rotation.x = Math.PI / 2;
+      const blade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.055, 0.56, 4),
+        this.mat('#9b5de5', { roughness: 0.28, metalness: 0.65, emissive: '#6e2db8' })
+      );
+      blade.rotation.x = Math.PI / 2;
+      blade.position.z = 0.36;
+      blade.castShadow = true;
+      g.add(grip, blade);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
@@ -458,6 +488,7 @@ export class AssetManager {
       );
       string.position.set(0, 0, 0.03);
       g.add(limbTop, limbBot, string);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
@@ -468,6 +499,7 @@ export class AssetManager {
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.18), metalMat);
       head.position.set(0, -0.06, 0.54);
       g.add(handle, head);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
@@ -478,6 +510,7 @@ export class AssetManager {
       const pick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.08), metalMat);
       pick.position.set(0, 0, 0.58);
       g.add(handle, pick);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
@@ -491,6 +524,7 @@ export class AssetManager {
       );
       bobber.position.set(0, -0.25, 1.35);
       g.add(pole, bobber);
+      this._tryUpgradeWithGlb(modelId, g);
       return g;
     }
 
@@ -509,6 +543,7 @@ export class AssetManager {
     blade.position.z = 0.14 + bladeLen * 0.5;
     blade.castShadow = true;
     g.add(hilt, guard, blade);
+    this._tryUpgradeWithGlb(modelId, g);
     return g;
   }
 
@@ -632,30 +667,32 @@ export class AssetManager {
       );
       stump.position.y = 0.21;
       depletedGroup.add(stump);
-    } else if (id.includes('copper') || id.includes('sunsteel')) {
+    } else if (id.includes('copper') || id.includes('sunsteel') || id.includes('shadow')) {
       const isSun = id.includes('sunsteel');
+      const isShadow = id.includes('shadow');
       const rock = new THREE.Mesh(
         new THREE.DodecahedronGeometry(0.95, 0),
-        this.mat('#5d6368', { roughness: 0.92 })
+        this.mat(isShadow ? '#2f2938' : '#5d6368', { roughness: 0.92 })
       );
       rock.position.y = 0.55;
       rock.scale.set(1.2, 0.75, 1.1);
       rock.castShadow = true;
       group.add(rock);
 
-      const oreMat = this.mat(nodeData.color || '#c97942', {
-        roughness: 0.3,
-        metalness: 0.75,
-        emissive: isSun ? '#8a5808' : '#3a1d08',
+      const oreMat = this.mat(nodeData.color || (isShadow ? '#8b5cf6' : '#c97942'), {
+        roughness: isShadow ? 0.22 : 0.3,
+        metalness: isShadow ? 0.45 : 0.75,
+        emissive: isShadow ? '#4c1d95' : isSun ? '#8a5808' : '#3a1d08',
       });
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
-        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), oreMat);
-        crystal.position.set(Math.sin(a) * 0.55, 0.72 + (i % 2) * 0.2, Math.cos(a) * 0.55);
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(isShadow ? 0.32 : 0.28, 0), oreMat);
+        crystal.position.set(Math.sin(a) * 0.55, 0.72 + (i % 2) * 0.22, Math.cos(a) * 0.55);
         crystal.rotation.set(a, i, 0.4);
         crystal.castShadow = true;
         activeGroup.add(crystal);
       }
+      if (nodeData.modelId) this._tryUpgradeWithGlb(nodeData.modelId, activeGroup);
     } else {
       // Shimmering Fishing Pool
       const ring = new THREE.Mesh(
@@ -686,7 +723,7 @@ export class AssetManager {
   }
 
   /**
-   * Procedural low-poly mobs & Raid Boss (`obsidian_warden`).
+   * Procedural low-poly mobs & Raid Bosses (`obsidian_warden`, `dread_warlord`).
    */
   createMobRig(mobData) {
     if (mobData.modelId === 'mob_boar') {
@@ -740,19 +777,20 @@ export class AssetManager {
     }
 
     if (mobData.modelId === 'mob_warden_boss') {
+      const accent = mobData.color || '#39c6d6';
       const rig = this.createHumanoidRig({
         chestColor: '#232b36',
-        trimColor: '#39c6d6',
+        trimColor: accent,
         legsColor: '#192028',
         headModel: 'helm_crown',
-        headColor: '#39c6d6',
-        capeColor: '#1c4d59',
+        headColor: accent,
+        capeColor: accent,
         mainHandModel: 'greatsword_sunsteel',
       });
-      // Add glowing obsidian core on chest
+      // Add glowing core on chest
       const core = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.16, 0),
-        this.mat('#4ef2ff', { roughness: 0.2, emissive: '#35d4e6' })
+        this.mat(accent, { roughness: 0.2, emissive: accent })
       );
       core.position.set(0, 0.34, 0.2);
       rig.torsoGroup.add(core);
@@ -760,17 +798,28 @@ export class AssetManager {
       return { kind: 'humanoid', rig, root: rig.root };
     }
 
-    // Humanoid bandit / gladiator / cultist
+    // Humanoid bandit / gladiator / cultist / reaver
     const isCultist = mobData.modelId === 'mob_cultist';
     const isGlad = mobData.modelId === 'mob_gladiator';
+    const isReaver = mobData.modelId === 'mob_reaver';
     const rig = this.createHumanoidRig({
       chestColor: mobData.color || '#9e372f',
-      trimColor: isGlad ? '#f0c14b' : '#403833',
+      trimColor: isGlad ? '#f0c14b' : isReaver ? '#b084f5' : '#403833',
       legsColor: '#38302b',
-      headModel: isCultist ? 'helm_cowl' : isGlad ? 'helm_plate' : null,
+      headModel: isCultist || isReaver ? 'helm_cowl' : isGlad ? 'helm_plate' : null,
       headColor: mobData.color,
-      mainHandModel: isCultist ? 'staff_ember' : isGlad ? 'greatsword_sunsteel' : 'sword_broadiron',
-      offHandModel: !isCultist && !isGlad ? 'shield_buckler' : null,
+      mainHandModel: isCultist
+        ? 'staff_ember'
+        : isReaver
+        ? 'daggers_nightblade'
+        : isGlad
+        ? 'greatsword_sunsteel'
+        : 'sword_broadiron',
+      offHandModel: isReaver
+        ? 'daggers_nightblade'
+        : !isCultist && !isGlad
+        ? 'shield_buckler'
+        : null,
     });
     if (mobData.scale) rig.root.scale.setScalar(mobData.scale);
     return { kind: 'humanoid', rig, root: rig.root };

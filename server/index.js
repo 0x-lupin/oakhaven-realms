@@ -13,11 +13,15 @@ import { CraftingSystem } from './systems/CraftingSystem.js';
 import { EconomySystem } from './systems/EconomySystem.js';
 import { EquipmentSystem } from './systems/EquipmentSystem.js';
 import { GatheringSystem } from './systems/GatheringSystem.js';
+import { GuildSystem } from './systems/GuildSystem.js';
 import { LootSystem } from './systems/LootSystem.js';
+import { MarketSystem } from './systems/MarketSystem.js';
 import { MovementSystem } from './systems/MovementSystem.js';
 import { PartySystem } from './systems/PartySystem.js';
+import { SiegeScheduler } from './systems/SiegeScheduler.js';
 import { loadRegistryHub } from './world/DataLoader.js';
 import { PersistenceStore } from './world/PersistenceStore.js';
+import { WorldStateStore } from './world/WorldStateStore.js';
 import { ZoneManager } from './world/ZoneManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,6 +36,8 @@ export async function startServer({
   tickRate = 20,
   snapshotRate = 10,
   persistPath = undefined,
+  worldStatePath = undefined,
+  shardId = undefined,
   adminConfig = {},
 } = {}) {
   const registry = await loadRegistryHub();
@@ -43,6 +49,17 @@ export async function startServer({
   );
   await persistence.init();
 
+  const resolvedWorldStatePath = useFirestore
+    ? null
+    : worldStatePath ??
+      (persistPath ? path.join(path.dirname(persistPath), 'world-state.json') : null);
+  const worldState = new WorldStateStore({
+    filePath: resolvedWorldStatePath,
+    useFirestore,
+    shardId,
+  });
+  await worldState.init();
+
   const zoneManager = new ZoneManager({ ecs, registry, events });
   zoneManager.initZones();
 
@@ -51,12 +68,14 @@ export async function startServer({
     maxBatchSize: registry.gameplay?.rateLimits?.maxBatchSize ?? 64,
   });
 
+  const activeZoneIds = registry.zones.all().map((z) => z.id);
   const staticHandler = createStaticHandler({
     httpBridge,
     getStatus: () => ({
       playersOnline: networkManager ? networkManager.getOnlineCount() : 0,
       zones: registry.zones.size,
       tickRate,
+      shard: worldState.getShardStatus(activeZoneIds),
     }),
   });
 
@@ -80,6 +99,37 @@ export async function startServer({
   const broadcastToZone = (zId, type, payload) => networkManager.broadcastToZone(zId, type, payload);
 
   const partySystem = new PartySystem({ ecs, registry, events, sendToPlayer, notifyPlayer });
+  const guildSystem = new GuildSystem({
+    ecs,
+    registry,
+    zoneManager,
+    worldState,
+    events,
+    notifyPlayer,
+    sendToPlayer,
+    syncPrivateState,
+  });
+  guildSystem.restoreTerritories();
+
+  const marketSystem = new MarketSystem({
+    ecs,
+    registry,
+    worldState,
+    guildSystem,
+    notifyPlayer,
+    sendToPlayer,
+    syncPrivateState,
+  });
+  const siegeScheduler = new SiegeScheduler({
+    ecs,
+    registry,
+    zoneManager,
+    guildSystem,
+    events,
+    broadcastToZone,
+    sendToPlayer,
+  });
+
   const equipmentSystem = new EquipmentSystem({
     ecs,
     registry,
@@ -92,6 +142,7 @@ export async function startServer({
     registry,
     equipmentSystem,
     partySystem,
+    worldState,
     notifyPlayer,
     syncPrivateState,
   });
@@ -112,6 +163,7 @@ export async function startServer({
     notifyPlayer,
     syncPrivateState,
     partySystem,
+    guildSystem,
     lootSystem,
   });
   const craftingSystem = new CraftingSystem({
@@ -126,6 +178,7 @@ export async function startServer({
     ecs,
     registry,
     events,
+    worldState,
     notifyPlayer,
     sendToPlayer,
     syncPrivateState,
@@ -144,6 +197,9 @@ export async function startServer({
     combat: combatSystem,
     crafting: craftingSystem,
     economy: economySystem,
+    market: marketSystem,
+    guild: guildSystem,
+    siege: siegeScheduler,
     party: partySystem,
     ai: aiSystem,
     loot: lootSystem,
@@ -167,6 +223,8 @@ export async function startServer({
     lootSystem.update(now);
     economySystem.update(now);
     partySystem.update(now);
+    guildSystem.update(now);
+    siegeScheduler.update(now);
     events.flush();
 
     if (tickCount % snapEveryTicks === 0) {
@@ -176,8 +234,15 @@ export async function startServer({
 
   const autosaveTimer = setInterval(() => {
     networkManager.persistAll();
+    worldState.flush();
+    worldState.heartbeatShard({
+      playersOnline: networkManager.getOnlineCount(),
+      zones: activeZoneIds,
+    });
   }, 15000);
   autosaveTimer.unref?.();
+
+  worldState.heartbeatShard({ playersOnline: 0, zones: activeZoneIds });
 
   await new Promise((resolve, reject) => {
     httpServer.once('error', reject);
@@ -191,6 +256,7 @@ export async function startServer({
     clearInterval(simTimer);
     clearInterval(autosaveTimer);
     await networkManager.persistAll();
+    await worldState.flush();
     wss.closeAll();
     httpBridge.closeAll();
     await new Promise((resolve) => httpServer.close(resolve));
@@ -204,6 +270,11 @@ export async function startServer({
     ecs,
     registry,
     zoneManager,
+    worldState,
+    marketSystem,
+    guildSystem,
+    siegeScheduler,
+    craftingSystem,
     networkManager,
     stop,
   };

@@ -7,19 +7,21 @@ import { EntityRenderer } from '../systems/EntityRenderer.js';
 import { InputController } from '../systems/InputController.js';
 import { HUDController } from '../ui/HUDController.js';
 import { AssetManager } from './AssetManager.js';
+import { AudioManager } from './AudioManager.js';
 import { FirebaseClient } from './FirebaseClient.js';
 import { NetworkClient } from './NetworkClient.js';
 
 /**
  * Main Three.js Sandbox MMORPG Client Engine.
  * Coordinates data-driven zone terrain & lighting, predictive movement, camera orbit/first-person zoom,
- * entity snapshots, Firebase Auth / Journal sync, and HUD interactions.
+ * entity snapshots, procedural Web Audio SFX, Firebase Auth / Journal sync, and HUD interactions.
  */
 export class GameClient {
   constructor({ registry }) {
     this.registry = registry;
     this.events = new EventBus();
     this.assetManager = new AssetManager();
+    this.audio = new AudioManager();
     this.firebase = new FirebaseClient({ events: this.events });
     this.network = new NetworkClient({ events: this.events });
 
@@ -63,6 +65,7 @@ export class GameClient {
       network: this.network,
       entityRenderer: this.entityRenderer,
       firebase: this.firebase,
+      audio: this.audio,
     });
 
     this.currentZoneId = null;
@@ -216,10 +219,46 @@ export class GameClient {
 
     this.events.on(ServerMsg.COMBAT_EVENT, (ev) => {
       this.entityRenderer.handleCombatEvent(ev);
+      const myId = this.entityRenderer.localPlayerId;
+      const involvesMe = ev.sourceId === myId || ev.targetId === myId;
+      if (ev.kind === 'damage' && involvesMe) {
+        this.audio.playHit({ crit: Boolean(ev.crit) });
+        if (ev.targetId === myId || ev.crit || (ev.amount || 0) >= 45) {
+          this.cameraController.addShake(ev.crit ? 0.36 : 0.2);
+        }
+      } else if (ev.kind === 'heal' && involvesMe) {
+        this.audio.playHeal();
+      } else if ((ev.kind === 'cast' || ev.kind === 'melee_arc' || ev.kind === 'homing') && ev.sourceId === myId) {
+        this.audio.playCast(ev.skillId || '');
+      } else if (ev.kind === 'text' && ev.label === 'BLOCKED!' && ev.targetId === myId) {
+        this.audio.playBlocked();
+      }
     });
 
     this.events.on(ServerMsg.TELEGRAPH_EVENT, (tg) => {
       this.entityRenderer.spawnTelegraphRing(tg);
+      if (tg.isHostile) {
+        this.cameraController.addShake(0.16);
+      }
+    });
+
+    this.events.on(ServerMsg.TOAST, ({ message, tone }) => {
+      if (tone === 'levelup') this.audio.playLevelUp();
+      else if (/Crafted /i.test(message || '')) {
+        this.audio.playCraft({ highQuality: /Excellent|Masterpiece/i.test(message) });
+      } else if (/Silver|Looted |Claimed |Sold |Bought /i.test(message || '')) {
+        this.audio.playCoin();
+      } else if (/Harvested |Chopped |Mined |Caught /i.test(message || '')) {
+        this.audio.playGather(/Mined/i.test(message) ? 'mining' : /Caught/i.test(message) ? 'fishing' : 'woodcutting');
+      }
+    });
+
+    this.events.on(ServerMsg.SIEGE_STATE, (siege) => {
+      if (siege?.active && !this._wasSiegeActive) {
+        this.audio.playWarhorn();
+        this.cameraController.addShake(0.28);
+      }
+      this._wasSiegeActive = Boolean(siege?.active);
     });
 
     this.events.on(ServerMsg.ZONE_RULES_SYNC, ({ zoneId, rules }) => {

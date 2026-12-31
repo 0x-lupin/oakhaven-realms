@@ -67,8 +67,11 @@
             <div id="target-player-actions" class="target-actions" hidden>
               <button type="button" id="btn-target-trade" class="btn-chip">Trade</button>
               <button type="button" id="btn-target-invite" class="btn-chip">Invite Party</button>
+              <button type="button" id="btn-target-guild-invite" class="btn-chip">Invite Guild</button>
             </div>
           </div>
+
+          <div id="siege-banner" class="siege-card" hidden aria-live="polite"></div>
 
           <div id="gather-castbar" class="castbar-card" hidden>
             <span id="gather-castbar-label">Harvesting...</span>
@@ -97,8 +100,17 @@
             <button type="button" id="btn-open-travel" class="btn-hud" title="Travel between Zones (M)">
               Realm Map <kbd>M</kbd>
             </button>
+            <button type="button" id="btn-open-market" class="btn-hud" title="Regional Player Auction House">
+              Market
+            </button>
+            <button type="button" id="btn-open-guild" class="btn-hud" title="Guild, Shared Vault & Territories">
+              Guild
+            </button>
             <button type="button" id="btn-open-party" class="btn-hud" title="Party & Raid Difficulty">
-              Party / Raid
+              Party
+            </button>
+            <button type="button" id="btn-toggle-audio" class="btn-hud" aria-pressed="false" title="Mute / Unmute Sound Effects">
+              🔊 SFX
             </button>
             <button type="button" id="btn-toggle-siege" class="btn-hud btn-hud-warn" hidden title="Admin: Toggle Dynamic Runtime ZoneRule City Siege Event">
               Siege Event
@@ -237,6 +249,8 @@
           <button type="button" data-tab="gear" id="tab-btn-gear" class="tab-btn is-active">Gear &amp; Bag</button>
           <button type="button" data-tab="skills" id="tab-btn-skills" class="tab-btn">Skills</button>
           <button type="button" data-tab="craft" id="tab-btn-craft" class="tab-btn">Crafting</button>
+          <button type="button" data-tab="market" id="tab-btn-market" class="tab-btn">Market</button>
+          <button type="button" data-tab="guild" id="tab-btn-guild" class="tab-btn">Guild</button>
           <button type="button" data-tab="station" id="tab-btn-station" class="tab-btn" hidden>Station</button>
           <button type="button" data-tab="travel" id="tab-btn-travel" class="tab-btn">Travel &amp; Party</button>
           <button type="button" data-tab="journal" id="tab-btn-journal" class="tab-btn">Journal</button>
