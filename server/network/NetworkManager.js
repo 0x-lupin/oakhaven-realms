@@ -148,6 +148,7 @@ export class NetworkManager {
       statuses: (combat.statuses || []).map((s) => ({
         statusId: s.statusId,
         kind: s.kind,
+        speedMult: s.speedMult || 1,
         expiresAt: s.expiresAt,
         isPurgeable: s.isPurgeable,
         isCleanseable: s.isCleanseable,
@@ -945,9 +946,9 @@ export class NetworkManager {
   }
 
   _serializeEntity(eid, tf) {
-    const x = Number(tf.x.toFixed(2));
-    const z = Number(tf.z.toFixed(2));
-    const yaw = Number((tf.yaw || 0).toFixed(2));
+    const x = Number(tf.x.toFixed(3));
+    const z = Number(tf.z.toFixed(3));
+    const yaw = Number((tf.yaw || 0).toFixed(3));
 
     if (this.ecs.hasComponents(eid, ['Player'])) {
       const p = this.ecs.getComponent(eid, 'Player');

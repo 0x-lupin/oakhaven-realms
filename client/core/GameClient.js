@@ -27,9 +27,9 @@ export class GameClient {
 
     this.canvas = document.getElementById('game-canvas');
     this.renderer = this._createWebGLRenderer(this.canvas);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
 
@@ -53,6 +53,7 @@ export class GameClient {
       assetManager: this.assetManager,
       registry: this.registry,
     });
+    this.entityRenderer.setViewportSize(w, h);
     this.input = new InputController({
       canvas: this.canvas,
       camera: this.camera,
@@ -441,13 +442,13 @@ export class GameClient {
       this.environmentGroup.add(arch);
     }
 
-    // 6. Low-poly Zone Boundary Markers (Stone Bollards / Perimeter Rocks)
+    // 6. Low-poly Zone Boundary Markers (Shared geometry, no per-bollard shadow cost)
     const postMat = this.assetManager.mat('#5d6166', { roughness: 0.88 });
+    const postGeo = new THREE.BoxGeometry(1.1, 1.3, 1.1);
     for (let x = -hw; x <= hw; x += 8) {
       for (const z of [-hd, hd]) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 1.1), postMat);
+        const p = new THREE.Mesh(postGeo, postMat);
         p.position.set(x, 0.65, z);
-        p.castShadow = true;
         this.environmentGroup.add(p);
       }
     }
@@ -540,23 +541,23 @@ export class GameClient {
     const dt = Math.min(0.1, Math.max(0.001, (now - this._lastFrameTime) / 1000));
     this._lastFrameTime = now;
 
-    // 1. Sample movement input, predict locally, and transmit input intent to authoritative server
+    // 1. Sample movement input, step fixed-20Hz prediction + sub-tick interpolation, and send fixed-step intents
     const moveDir = this.input.sampleMovementWorld();
-    const cmd = this.entityRenderer.predictLocalInput({
+    const cmds = this.entityRenderer.predictLocalInput({
       dirX: moveDir.dirX,
       dirZ: moveDir.dirZ,
       dt,
       zoneDef: this.currentZoneDef,
       privateState: this.privateState,
     });
-    if (cmd) {
-      this.network.send(ClientMsg.INPUT, cmd);
+    for (let i = 0; i < cmds.length; i++) {
+      this.network.send(ClientMsg.INPUT, cmds[i]);
     }
 
-    // 2. Update interpolated entities, animations, and VFX
+    // 2. Update interpolated entities, animations, and 3D VFX
     this.entityRenderer.update(dt);
 
-    // 3. Update 3rd-person orbit / 1st-person zoom camera
+    // 3. Update 3rd-person orbit / 1st-person zoom camera phase-locked to rendered player position
     const localPos = this.entityRenderer.getLocalPlayerPosition();
     const fpChanged = this.cameraController.update(
       dt,
@@ -567,6 +568,9 @@ export class GameClient {
       this.entityRenderer.setFirstPersonMode(this.cameraController.isFirstPerson);
       this.hud.setFirstPersonIndicator(this.cameraController.isFirstPerson);
     }
+
+    // 4. Project world nameplates & floating numbers AFTER camera update so labels never lag 1 frame behind meshes
+    this.entityRenderer.projectLabels();
 
     // Subtle water shimmer
     if (this._waterMesh) {
@@ -585,5 +589,7 @@ export class GameClient {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    this.entityRenderer.setViewportSize(w, h);
+    this.input.invalidateCanvasRect();
   }
 }

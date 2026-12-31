@@ -10,7 +10,12 @@ import {
   encodePacket,
   ServerMsg,
 } from '../shared/core/Protocol.js';
-import { distance2D, stepDash } from '../shared/rules/Formulas.js';
+import {
+  computeEncumbranceMultiplier,
+  distance2D,
+  stepDash,
+  stepMovement,
+} from '../shared/rules/Formulas.js';
 
 /**
  * Lightweight test WebSocket client wrapper around Node 22's built-in global WebSocket.
@@ -1718,5 +1723,90 @@ describe('Oakhaven Realms Authoritative Multiplayer Integration Suite', () => {
     assert.equal(health.shard.assignedZones.length, 5);
     assert.ok(health.shard.assignedZones.includes('ashen_wastes'));
     assert.ok(health.shard.ledgerEntries >= 1, 'Expected recorded economy ledger events');
+  });
+
+  it('26. Maintains sub-centimeter client/server movement sync under bursty fixed-20Hz and 144Hz small-dt input', async () => {
+    const walker = new TestGameClient(server.port);
+    await walker.connect({ name: 'SmoothWalker' });
+
+    try {
+      let snap0 = walker.latestSnapshot;
+      if (
+        !snap0 ||
+        !(snap0.entities || snap0.changed || []).some((e) => e.id === walker.welcome.playerId)
+      ) {
+        snap0 = await walker.waitFor(ServerMsg.SNAPSHOT, (p) =>
+          (p.entities || []).some((e) => e.id === walker.welcome.playerId)
+        );
+      }
+      const startEnt = (snap0.entities || snap0.changed).find(
+        (e) => e.id === walker.welcome.playerId
+      );
+      const zoneDef = server.registry.zones.get(walker.welcome.zoneId);
+      const st = walker.privateState;
+      const enc = computeEncumbranceMultiplier(
+        st.inventory?.currentWeight || 0,
+        st.loadout.effectiveCarryCapacity || 50
+      );
+      const speed = st.loadout.moveSpeed * enc;
+      const radius = 0.55;
+
+      let predX = startEnt.x;
+      let predZ = startEnt.z;
+      let seq = 0;
+
+      // Burst 1: 4 back-to-back fixed 50ms diagonal steps (simulating Wi-Fi jitter burst)
+      const qDirX = 0.707;
+      const qDirZ = 0.707;
+      const yaw = Number(Math.atan2(qDirX, qDirZ).toFixed(3));
+      for (let i = 0; i < 4; i++) {
+        const stepped = stepMovement({
+          x: predX,
+          z: predZ,
+          dirX: qDirX,
+          dirZ: qDirZ,
+          speed,
+          dt: 0.05,
+          zone: zoneDef,
+          entityRadius: radius,
+        });
+        predX = stepped.x;
+        predZ = stepped.z;
+        walker.send(ClientMsg.INPUT, { seq: ++seq, dirX: qDirX, dirZ: qDirZ, yaw, dt: 0.05 });
+      }
+
+      // Burst 2: 6 high-refresh 144Hz steps (dt = 0.007s) — must NOT be clamped up to 0.01s
+      for (let i = 0; i < 6; i++) {
+        const stepped = stepMovement({
+          x: predX,
+          z: predZ,
+          dirX: 0,
+          dirZ: 1,
+          speed,
+          dt: 0.007,
+          zone: zoneDef,
+          entityRadius: radius,
+        });
+        predX = stepped.x;
+        predZ = stepped.z;
+        walker.send(ClientMsg.INPUT, { seq: ++seq, dirX: 0, dirZ: 1, yaw: 0, dt: 0.007 });
+      }
+
+      const finalSnap = await walker.waitFor(
+        ServerMsg.DELTA_SNAPSHOT,
+        (p) =>
+          (p.ackSeq || 0) >= seq &&
+          (p.changed || []).some((e) => e.id === walker.welcome.playerId)
+      );
+      const endEnt = (finalSnap.changed || []).find((e) => e.id === walker.welcome.playerId);
+      assert.ok(endEnt, 'Expected acknowledged local entity in snapshot');
+      const err = distance2D(predX, predZ, endEnt.x, endEnt.z);
+      assert.ok(
+        err < 0.005,
+        `Expected sub-5mm movement sync after bursty + 144Hz inputs, got ${err.toFixed(4)}m`
+      );
+    } finally {
+      walker.close();
+    }
   });
 });

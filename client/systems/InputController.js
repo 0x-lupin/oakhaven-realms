@@ -25,6 +25,8 @@ export class InputController {
     this._raycaster = new THREE.Raycaster();
     this._groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this._aimWorld = new THREE.Vector3(0, 0, 0);
+    this._hitVec = new THREE.Vector3();
+    this._canvasRect = null;
 
     /** @type {Map<number, { x: number, y: number, startX: number, startY: number }>} */
     this._activeTouches = new Map();
@@ -162,8 +164,6 @@ export class InputController {
         return;
       }
 
-      this._updateAimFromClientXY(e.clientX, e.clientY);
-
       if (this._mouseOrbiting) {
         const totalMove = Math.hypot(
           e.clientX - this._mouseDownPos.x,
@@ -173,6 +173,8 @@ export class InputController {
         if (this._mouseMoved) {
           this.cameraController.rotate(e.movementX * 0.0052, e.movementY * 0.0045);
         }
+      } else {
+        this._updateAimFromClientXY(e.clientX, e.clientY);
       }
     });
 
@@ -261,16 +263,22 @@ export class InputController {
     this._joyVector.z = dy / maxRadius;
   }
 
+  invalidateCanvasRect() {
+    this._canvasRect = null;
+  }
+
   _updateAimFromClientXY(clientX, clientY) {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+    if (!this._canvasRect) {
+      this._canvasRect = this.canvas.getBoundingClientRect();
+    }
+    const rect = this._canvasRect;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
     this._cursorNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this._cursorNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this._raycaster.setFromCamera(this._cursorNdc, this.camera);
-    const hit = new THREE.Vector3();
-    if (this._raycaster.ray.intersectPlane(this._groundPlane, hit)) {
-      this._aimWorld.copy(hit);
+    if (this._raycaster.ray.intersectPlane(this._groundPlane, this._hitVec)) {
+      this._aimWorld.copy(this._hitVec);
     }
   }
 

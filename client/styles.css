@@ -1,9 +1,9 @@
 :root {
   --bg-obsidian: hsl(28, 16%, 10%);
-  --bg-panel: hsla(28, 16%, 12%, 0.88);
-  --bg-panel-elevated: hsla(30, 15%, 16%, 0.95);
-  --bg-slot: hsla(30, 14%, 19%, 0.92);
-  --bg-slot-hover: hsla(35, 20%, 25%, 0.96);
+  --bg-panel: hsla(28, 16%, 11%, 0.92);
+  --bg-panel-elevated: hsla(30, 15%, 14%, 0.97);
+  --bg-slot: hsla(30, 14%, 19%, 0.94);
+  --bg-slot-hover: hsla(35, 20%, 25%, 0.97);
 
   --border-subtle: hsla(38, 28%, 68%, 0.18);
   --border-brass: hsla(39, 56%, 54%, 0.48);
@@ -88,8 +88,7 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background: rgba(9, 7, 5, 0.62);
-  backdrop-filter: blur(3px);
+  background: rgba(9, 7, 5, 0.7);
 }
 
 /* 3D Projected World Nameplates & Floating Numbers */
@@ -98,6 +97,7 @@ dialog::backdrop {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: layout style;
   z-index: 2;
 }
 
@@ -108,7 +108,8 @@ dialog::backdrop {
   text-align: center;
   white-space: nowrap;
   will-change: transform;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.78));
+  contain: layout style;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 .np-title {
@@ -243,7 +244,6 @@ dialog::backdrop {
 .caravan-pill {
   pointer-events: auto;
   background: var(--bg-panel);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-panel);
@@ -607,7 +607,6 @@ kbd {
   gap: 8px;
   padding: 7px 10px;
   background: var(--bg-panel);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border-brass);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-panel);
@@ -707,8 +706,7 @@ kbd {
   left: 12px;
   bottom: 12px;
   width: 280px;
-  background: hsla(28, 16%, 11%, 0.78);
-  backdrop-filter: blur(8px);
+  background: hsla(28, 16%, 11%, 0.88);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   display: flex;
@@ -787,7 +785,6 @@ kbd {
   bottom: 84px;
   width: min(420px, calc(100vw - 24px));
   background: var(--bg-panel-elevated);
-  backdrop-filter: blur(14px);
   border: 1px solid var(--border-brass);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-panel);
@@ -1362,7 +1359,6 @@ kbd {
 .siege-card {
   pointer-events: auto;
   background: linear-gradient(180deg, hsla(10, 62%, 18%, 0.94), hsla(24, 24%, 12%, 0.94));
-  backdrop-filter: blur(10px);
   border: 1px solid hsla(14, 82%, 58%, 0.68);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-panel);

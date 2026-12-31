@@ -51,6 +51,13 @@ export class HUDController {
     this.activeTab = 'gear';
     this.activeNpcId = null;
     this._hotbarSignature = '';
+    this._hotbarSlotRefs = [];
+    this._lastPromptKey = null;
+    this._gatherBarVisible = false;
+    this._lastGatherLabel = '';
+    this._lastGatherPct = '';
+    this._promptEls = null;
+    this._gatherEls = null;
     this._marketOrderSide = 'sell';
 
     this._initDialogLightDismissFallback();
@@ -467,25 +474,42 @@ export class HUDController {
       }
     }
 
-    const banner = document.getElementById('nearby-prompt');
-    const promptText = document.getElementById('nearby-prompt-text');
-    const promptBtn = document.getElementById('btn-nearby-open');
+    if (!this._promptEls) {
+      this._promptEls = {
+        banner: document.getElementById('nearby-prompt'),
+        promptText: document.getElementById('nearby-prompt-text'),
+        promptBtn: document.getElementById('btn-nearby-open'),
+      };
+    }
+    const { banner, promptText, promptBtn } = this._promptEls;
     this._nearestNpcId = null;
     this._nearestLootBagId = null;
     this._nearestPortalZoneId = null;
 
+    let promptKey = 'none';
     if (nearBag) {
       this._nearestLootBagId = nearBag.id;
+      promptKey = `bag:${nearBag.id}:${nearBag.silver || 0}:${nearBag.itemCount || 0}`;
+    } else if (nearNpc) {
+      this._nearestNpcId = nearNpc.npcId;
+      promptKey = `npc:${nearNpc.npcId}`;
+    } else if (nearPortal) {
+      this._nearestPortalZoneId = nearPortal.targetZoneId;
+      promptKey = `portal:${nearPortal.targetZoneId}`;
+    }
+
+    if (promptKey === this._lastPromptKey) return;
+    this._lastPromptKey = promptKey;
+
+    if (nearBag) {
       promptText.textContent = `${nearBag.name} • ${nearBag.silver || 0} Ag, ${nearBag.itemCount || 0} items`;
       if (promptBtn) promptBtn.innerHTML = `Claim Loot <kbd>Space</kbd>`;
       banner.hidden = false;
     } else if (nearNpc) {
-      this._nearestNpcId = nearNpc.npcId;
       promptText.textContent = `${nearNpc.name} • ${nearNpc.title || nearNpc.role}`;
       if (promptBtn) promptBtn.innerHTML = `Open Station <kbd>Space</kbd>`;
       banner.hidden = false;
     } else if (nearPortal) {
-      this._nearestPortalZoneId = nearPortal.targetZoneId;
       const destName = this.registry.zones.get(nearPortal.targetZoneId)?.name || nearPortal.targetZoneId;
       promptText.textContent = `${nearPortal.name} • Travel to ${destName}`;
       if (promptBtn) promptBtn.innerHTML = `Cross Gate <kbd>Space</kbd>`;
@@ -635,6 +659,7 @@ export class HUDController {
 
     const container = document.getElementById('hotbar-skill-slots');
     container.innerHTML = '';
+    this._hotbarSlotRefs = [];
 
     hotbar.forEach((skillId, idx) => {
       const skill = skillId ? this.registry.skills.get(skillId) : null;
@@ -667,6 +692,15 @@ export class HUDController {
           if (btn.getAttribute('aria-disabled') === 'true') return;
           this.events.emit('input:hotbar_slot', { slotIndex: idx });
         });
+        this._hotbarSlotRefs.push({
+          skillId,
+          cooldownMs: Math.max(1, skill.cooldownMs),
+          overlay: btn.querySelector('.slot-cd-overlay'),
+          label: btn.querySelector('.slot-cd-text'),
+          active: false,
+          lastPct: '',
+          lastTxt: '',
+        });
       }
       container.appendChild(btn);
     });
@@ -679,41 +713,61 @@ export class HUDController {
     const now = Date.now();
     const cds = this.state.cooldowns || {};
 
-    for (let i = 0; i < 6; i++) {
-      const btn = document.getElementById(`hotbar-btn-${i}`);
-      if (!btn) continue;
-      const skillId = btn.dataset.skillId;
-      if (!skillId) continue;
-      const skill = this.registry.skills.get(skillId);
-      const readyAt = cds[skillId] || 0;
-      const overlay = btn.querySelector('.slot-cd-overlay');
-      const label = btn.querySelector('.slot-cd-text');
-      if (!overlay || !label || !skill) continue;
-
+    for (let i = 0; i < this._hotbarSlotRefs.length; i++) {
+      const slot = this._hotbarSlotRefs[i];
+      const readyAt = cds[slot.skillId] || 0;
       if (readyAt > now) {
         const rem = readyAt - now;
-        const pct = Math.min(100, (rem / Math.max(1, skill.cooldownMs)) * 100);
-        overlay.style.height = `${pct.toFixed(1)}%`;
-        label.textContent = (rem / 1000).toFixed(1);
-      } else {
-        overlay.style.height = '0%';
-        label.textContent = '';
+        const pct = `${Math.min(100, (rem / slot.cooldownMs) * 100).toFixed(1)}%`;
+        const txt = (rem / 1000).toFixed(1);
+        if (pct !== slot.lastPct) {
+          slot.overlay.style.height = pct;
+          slot.lastPct = pct;
+        }
+        if (txt !== slot.lastTxt) {
+          slot.label.textContent = txt;
+          slot.lastTxt = txt;
+        }
+        slot.active = true;
+      } else if (slot.active) {
+        slot.overlay.style.height = '0%';
+        slot.label.textContent = '';
+        slot.lastPct = '0%';
+        slot.lastTxt = '';
+        slot.active = false;
       }
     }
 
-    // Gathering progress bar
+    // Gathering progress bar (cached DOM refs; zero writes when not gathering)
     const gs = this.state.gatherState;
-    const castCard = document.getElementById('gather-castbar');
     if (gs && gs.completeAt > now - 150) {
-      castCard.hidden = false;
+      if (!this._gatherEls) {
+        this._gatherEls = {
+          card: document.getElementById('gather-castbar'),
+          label: document.getElementById('gather-castbar-label'),
+          fill: document.getElementById('gather-castbar-fill'),
+        };
+      }
+      const { card, label, fill } = this._gatherEls;
+      if (!this._gatherBarVisible) {
+        card.hidden = false;
+        this._gatherBarVisible = true;
+      }
       const nodeDef = this.registry.nodes.get(gs.nodeId);
-      document.getElementById('gather-castbar-label').textContent =
-        `${gs.animation === 'fish' ? 'Fishing' : 'Harvesting'} ${nodeDef?.name || ''}...`;
+      const labelText = `${gs.animation === 'fish' ? 'Fishing' : 'Harvesting'} ${nodeDef?.name || ''}...`;
+      if (labelText !== this._lastGatherLabel) {
+        label.textContent = labelText;
+        this._lastGatherLabel = labelText;
+      }
       const elapsed = Math.max(0, now - gs.startedAt);
-      const pct = Math.min(100, (elapsed / Math.max(1, gs.durationMs)) * 100);
-      document.getElementById('gather-castbar-fill').style.width = `${pct.toFixed(1)}%`;
-    } else {
-      castCard.hidden = true;
+      const pct = `${Math.min(100, (elapsed / Math.max(1, gs.durationMs)) * 100).toFixed(1)}%`;
+      if (pct !== this._lastGatherPct) {
+        fill.style.width = pct;
+        this._lastGatherPct = pct;
+      }
+    } else if (this._gatherBarVisible) {
+      if (this._gatherEls?.card) this._gatherEls.card.hidden = true;
+      this._gatherBarVisible = false;
     }
 
     // Live Siege countdown banner refresh (throttled to ~1Hz)

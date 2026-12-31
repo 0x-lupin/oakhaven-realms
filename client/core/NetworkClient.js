@@ -100,8 +100,8 @@ export class NetworkClient {
       this._startHttpPolling();
     };
 
-    // Fast fallback if Preview proxy hangs or drops WebSocket upgrade
-    this._wsOpenTimer = setTimeout(triggerFallback, 2000);
+    // Give Cloud Run cold starts enough time before falling back to HTTP polling
+    this._wsOpenTimer = setTimeout(triggerFallback, 5500);
 
     ws.addEventListener('open', () => {
       if (fellBack) {
@@ -282,12 +282,17 @@ export class NetworkClient {
 
     if (this._httpActive) {
       const encoded = encodePacket(type, payload);
-      // Coalesce queued movement INPUT intents so only the freshest direction is sent
+      // Keep ordered fixed-step INPUT packets (cap to latest 12 so HTTP fallback never drops walking dt)
       if (type === ClientMsg.INPUT) {
-        for (let i = this._httpQueue.length - 1; i >= 0; i--) {
-          if (this._httpQueue[i].includes(`"type":"${ClientMsg.INPUT}"`)) {
-            this._httpQueue.splice(i, 1);
-          }
+        let inputCount = 0;
+        for (let i = 0; i < this._httpQueue.length; i++) {
+          if (this._httpQueue[i].includes(`"t":"${ClientMsg.INPUT}"`)) inputCount++;
+        }
+        if (inputCount >= 12) {
+          const oldestIdx = this._httpQueue.findIndex((raw) =>
+            raw.includes(`"t":"${ClientMsg.INPUT}"`)
+          );
+          if (oldestIdx >= 0) this._httpQueue.splice(oldestIdx, 1);
         }
       }
       this._httpQueue.push(encoded);

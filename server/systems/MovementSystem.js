@@ -18,7 +18,7 @@ export class MovementSystem {
   enqueueInput(playerId, input) {
     const player = this.ecs.getComponent(playerId, 'Player');
     if (!player) return;
-    if (player.inputQueue.length >= 24) {
+    if (player.inputQueue.length >= 40) {
       player.inputQueue.shift();
     }
     player.inputQueue.push({
@@ -26,7 +26,7 @@ export class MovementSystem {
       dirX: Math.max(-1, Math.min(1, Number(input.dirX) || 0)),
       dirZ: Math.max(-1, Math.min(1, Number(input.dirZ) || 0)),
       yaw: Number.isFinite(Number(input.yaw)) ? Number(input.yaw) : 0,
-      dt: Math.min(0.12, Math.max(0.01, Number(input.dt) || 0.05)),
+      dt: Math.min(0.1, Math.max(0.004, Number(input.dt) || 0.05)),
     });
   }
 
@@ -39,6 +39,10 @@ export class MovementSystem {
       const inv = this.ecs.getComponent(pid, 'Inventory');
       const combat = this.ecs.getComponent(pid, 'CombatState');
       const zone = this.zoneManager.getZone(tf.zoneId);
+
+      // Anti-speedhack time budget: refills slightly above real time and banks up to 0.30s for Wi-Fi jitter bursts
+      const prevBudget = Number.isFinite(player._moveTimeBudget) ? player._moveTimeBudget : 0.2;
+      player._moveTimeBudget = Math.min(0.3, prevBudget + tickDt * 1.08);
 
       if (!combat.alive) {
         player.inputQueue.length = 0;
@@ -56,15 +60,16 @@ export class MovementSystem {
       }
 
       const speed = this._computeEffectiveSpeed(loadout, inv, combat);
-
-      // Cap total simulated dt per server tick to prevent speed-hack burst queues
-      let dtBudget = tickDt * 1.65;
       let anyMoved = false;
 
-      while (player.inputQueue.length > 0 && dtBudget > 0.001) {
+      while (player.inputQueue.length > 0) {
+        const nextCmd = player.inputQueue[0];
+        if (nextCmd.dt > player._moveTimeBudget + 0.001) {
+          // Leave intact for next tick instead of truncating and causing client desync
+          break;
+        }
         const cmd = player.inputQueue.shift();
-        const stepDt = Math.min(cmd.dt, dtBudget);
-        dtBudget -= stepDt;
+        player._moveTimeBudget = Math.max(0, player._moveTimeBudget - cmd.dt);
 
         const stepped = stepMovement({
           x: tf.x,
@@ -72,7 +77,7 @@ export class MovementSystem {
           dirX: cmd.dirX,
           dirZ: cmd.dirZ,
           speed,
-          dt: stepDt,
+          dt: cmd.dt,
           zone,
           entityRadius: loadout.isMounted ? 0.8 : 0.55,
         });

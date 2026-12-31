@@ -32,10 +32,22 @@ export class EntityRenderer {
     this.selectedTargetId = null;
     this.isFirstPerson = false;
 
-    // Client-side movement prediction history for server `ackSeq` reconciliation
+    // Fixed-20Hz client-side movement prediction + smooth sub-tick interpolation
+    this._fixedDt = 0.05;
+    this._simAccum = 0;
     this._inputSeq = 0;
     this._pendingInputs = [];
     this._predictedPos = { x: 0, z: 0, yaw: 0, initialized: false };
+    this._prevPredictedPos = { x: 0, z: 0, yaw: 0 };
+    this._renderPos = { x: 0, z: 0, yaw: 0 };
+    this._errOffset = { x: 0, z: 0 };
+    this._wasSendingMove = false;
+    this._wasMovingVisual = false;
+
+    // Pre-allocated scratch projection vector & cached viewport dimensions (0 per-frame allocations)
+    this._projVec = new THREE.Vector3();
+    this._viewW = window.innerWidth || 1280;
+    this._viewH = window.innerHeight || 720;
 
     // Target selection ground ring
     this.selectionRing = new THREE.Mesh(
@@ -57,9 +69,17 @@ export class EntityRenderer {
     this._labelContainer = document.getElementById('world-labels');
   }
 
+  setViewportSize(w, h) {
+    this._viewW = Math.max(1, Number(w) || window.innerWidth || 1280);
+    this._viewH = Math.max(1, Number(h) || window.innerHeight || 720);
+  }
+
   setLocalPlayerId(id) {
     this.localPlayerId = id;
     this._predictedPos.initialized = false;
+    this._simAccum = 0;
+    this._errOffset.x = 0;
+    this._errOffset.z = 0;
     this._pendingInputs.length = 0;
   }
 
@@ -72,6 +92,7 @@ export class EntityRenderer {
       }
       if (localRec.labelEl) {
         localRec.labelEl.style.display = enabled ? 'none' : '';
+        localRec._labelVisible = !enabled;
       }
     }
   }
@@ -83,6 +104,9 @@ export class EntityRenderer {
     }
     this.actors.clear();
     this._predictedPos.initialized = false;
+    this._simAccum = 0;
+    this._errOffset.x = 0;
+    this._errOffset.z = 0;
     this._pendingInputs.length = 0;
     this.selectedTargetId = null;
     this.selectionRing.visible = false;
@@ -128,59 +152,107 @@ export class EntityRenderer {
   }
 
   /**
-   * Predict local movement immediately on the client using shared `Formulas.stepMovement`
-   * and return the sequenced input packet for the authoritative server.
+   * Step local prediction at fixed 20Hz (`dt = 0.05s`) matching the server simulation tick
+   * 1-to-1, while maintaining smooth 60/120/144 FPS sub-tick visual interpolation.
+   * Returns an array of sequenced input packets to send to the server (0..3 per frame).
    */
   predictLocalInput({ dirX, dirZ, dt, zoneDef, privateState }) {
     const localRec = this.actors.get(this.localPlayerId);
-    if (!localRec || !privateState || localRec.data?.alive === false) return null;
+    if (!localRec || !privateState || localRec.data?.alive === false) return [];
 
     if (!this._predictedPos.initialized) {
-      this._predictedPos.x = localRec.targetX;
-      this._predictedPos.z = localRec.targetZ;
-      this._predictedPos.yaw = localRec.targetYaw;
+      const sx = Number.isFinite(localRec.authX) ? localRec.authX : localRec.targetX;
+      const sz = Number.isFinite(localRec.authZ) ? localRec.authZ : localRec.targetZ;
+      const syaw = localRec.targetYaw || 0;
+      this._predictedPos.x = sx;
+      this._predictedPos.z = sz;
+      this._predictedPos.yaw = syaw;
+      this._prevPredictedPos.x = sx;
+      this._prevPredictedPos.z = sz;
+      this._prevPredictedPos.yaw = syaw;
+      this._renderPos.x = sx;
+      this._renderPos.z = sz;
+      this._renderPos.yaw = syaw;
+      this._errOffset.x = 0;
+      this._errOffset.z = 0;
+      this._simAccum = 0;
       this._predictedPos.initialized = true;
     }
 
     const moving = Math.hypot(dirX, dirZ) > 0.01;
-    let yaw = this._predictedPos.yaw;
-    if (moving) {
-      yaw = Math.atan2(dirX, dirZ);
+    // Instant keydown responsiveness: fire the first 50ms fixed step immediately on movement start
+    if (moving && !this._wasMovingVisual && this._simAccum < this._fixedDt) {
+      this._simAccum = this._fixedDt;
     }
+    this._wasMovingVisual = moving;
 
+    this._simAccum = Math.min(this._fixedDt * 3, this._simAccum + dt);
+
+    const cmds = [];
     const speed = this._computePredictedSpeed(privateState);
-    const stepped = stepMovement({
-      x: this._predictedPos.x,
-      z: this._predictedPos.z,
-      dirX,
-      dirZ,
-      speed,
-      dt,
-      zone: zoneDef,
-      entityRadius: privateState.mounted ? 0.8 : 0.55,
-    });
+    const radius = privateState.mounted ? 0.8 : 0.55;
 
-    this._predictedPos.x = stepped.x;
-    this._predictedPos.z = stepped.z;
-    this._predictedPos.yaw = yaw;
+    while (this._simAccum >= this._fixedDt) {
+      this._simAccum -= this._fixedDt;
+      this._prevPredictedPos.x = this._predictedPos.x;
+      this._prevPredictedPos.z = this._predictedPos.z;
+      this._prevPredictedPos.yaw = this._predictedPos.yaw;
 
-    // Only transmit network packets when moving or stopping
-    if (!moving && !this._wasSendingMove) {
-      return null;
+      const qDirX = moving ? Number(dirX.toFixed(3)) : 0;
+      const qDirZ = moving ? Number(dirZ.toFixed(3)) : 0;
+      const yaw = moving ? Math.atan2(qDirX, qDirZ) : this._predictedPos.yaw;
+      const stepped = stepMovement({
+        x: this._predictedPos.x,
+        z: this._predictedPos.z,
+        dirX: qDirX,
+        dirZ: qDirZ,
+        speed,
+        dt: this._fixedDt,
+        zone: zoneDef,
+        entityRadius: radius,
+      });
+
+      this._predictedPos.x = stepped.x;
+      this._predictedPos.z = stepped.z;
+      this._predictedPos.yaw = yaw;
+
+      if (moving || this._wasSendingMove) {
+        this._wasSendingMove = moving;
+        const seq = ++this._inputSeq;
+        const cmd = {
+          seq,
+          dirX: qDirX,
+          dirZ: qDirZ,
+          yaw: Number(yaw.toFixed(3)),
+          dt: this._fixedDt,
+        };
+        this._pendingInputs.push(cmd);
+        if (this._pendingInputs.length > 64) this._pendingInputs.shift();
+        cmds.push(cmd);
+      }
     }
-    this._wasSendingMove = moving;
 
-    const seq = ++this._inputSeq;
-    const cmd = {
-      seq,
-      dirX: Number(dirX.toFixed(3)),
-      dirZ: Number(dirZ.toFixed(3)),
-      yaw: Number(yaw.toFixed(3)),
-      dt: Number(dt.toFixed(3)),
-    };
-    this._pendingInputs.push(cmd);
-    if (this._pendingInputs.length > 48) this._pendingInputs.shift();
-    return cmd;
+    // Smoothly decay visual reconciliation offset and compute sub-tick interpolated render position
+    const errDecay = Math.exp(-12 * dt);
+    this._errOffset.x *= errDecay;
+    this._errOffset.z *= errDecay;
+    if (Math.abs(this._errOffset.x) < 0.001) this._errOffset.x = 0;
+    if (Math.abs(this._errOffset.z) < 0.001) this._errOffset.z = 0;
+
+    const alpha = Math.max(0, Math.min(1, this._simAccum / this._fixedDt));
+    this._renderPos.x =
+      this._prevPredictedPos.x +
+      (this._predictedPos.x - this._prevPredictedPos.x) * alpha +
+      this._errOffset.x;
+    this._renderPos.z =
+      this._prevPredictedPos.z +
+      (this._predictedPos.z - this._prevPredictedPos.z) * alpha +
+      this._errOffset.z;
+    const rotLerp = 1 - Math.exp(-18 * dt);
+    const desiredYaw = moving ? Math.atan2(dirX, dirZ) : this._predictedPos.yaw;
+    this._renderPos.yaw += shortestAngleDiff(this._renderPos.yaw, desiredYaw) * rotLerp;
+
+    return cmds;
   }
 
   _reconcileLocalPrediction(ackSeq, zoneDef, privateState) {
@@ -193,11 +265,20 @@ export class EntityRenderer {
       this._predictedPos.x = localRec.authX;
       this._predictedPos.z = localRec.authZ;
       this._predictedPos.yaw = localRec.targetYaw;
+      this._prevPredictedPos.x = localRec.authX;
+      this._prevPredictedPos.z = localRec.authZ;
+      this._prevPredictedPos.yaw = localRec.targetYaw;
+      this._renderPos.x = localRec.authX;
+      this._renderPos.z = localRec.authZ;
+      this._renderPos.yaw = localRec.targetYaw;
+      this._errOffset.x = 0;
+      this._errOffset.z = 0;
       this._predictedPos.initialized = true;
       return;
     }
 
     const speed = this._computePredictedSpeed(privateState);
+    const radius = privateState.mounted ? 0.8 : 0.55;
     let rx = localRec.authX;
     let rz = localRec.authZ;
 
@@ -210,20 +291,33 @@ export class EntityRenderer {
         speed,
         dt: cmd.dt,
         zone: zoneDef,
-        entityRadius: privateState.mounted ? 0.8 : 0.55,
+        entityRadius: radius,
       });
       rx = stepped.x;
       rz = stepped.z;
     }
 
-    // Smoothly blend small reconciliation deltas; snap if teleported across zone
     const err = distance2D(this._predictedPos.x, this._predictedPos.z, rx, rz);
     if (err > 4.0) {
+      // Teleport / zone transition / respawn -> snap cleanly
       this._predictedPos.x = rx;
       this._predictedPos.z = rz;
-    } else if (err > 0.02) {
-      this._predictedPos.x += (rx - this._predictedPos.x) * 0.4;
-      this._predictedPos.z += (rz - this._predictedPos.z) * 0.4;
+      this._prevPredictedPos.x = rx;
+      this._prevPredictedPos.z = rz;
+      this._renderPos.x = rx;
+      this._renderPos.z = rz;
+      this._errOffset.x = 0;
+      this._errOffset.z = 0;
+    } else if (err > 0.06) {
+      // Preserve visual continuity: shift simulation anchor to server truth and absorb delta into smooth _errOffset
+      const dx = this._predictedPos.x - rx;
+      const dz = this._predictedPos.z - rz;
+      this._predictedPos.x = rx;
+      this._predictedPos.z = rz;
+      this._prevPredictedPos.x -= dx;
+      this._prevPredictedPos.z -= dz;
+      this._errOffset.x = Math.max(-2.5, Math.min(2.5, this._errOffset.x + dx));
+      this._errOffset.z = Math.max(-2.5, Math.min(2.5, this._errOffset.z + dz));
     }
   }
 
@@ -233,8 +327,8 @@ export class EntityRenderer {
     let statusMult = 1.0;
     for (const st of privateState.statuses || []) {
       if (st.kind === 'stun') return 0;
-      if (st.kind === 'slow') statusMult *= 0.65;
-      if (st.kind === 'haste') statusMult *= 1.3;
+      if (st.kind === 'slow') statusMult *= st.speedMult || 0.65;
+      if (st.kind === 'haste') statusMult *= st.speedMult || 1.3;
     }
     const enc = computeEncumbranceMultiplier(
       privateState.inventory?.currentWeight || 0,
@@ -345,6 +439,9 @@ export class EntityRenderer {
       animPhase: Math.random() * 6.28,
       attackPulse: 0,
       hitFlash: 0,
+      _labelSig: '',
+      _labelVisible: true,
+      _lastTransform: '',
     };
   }
 
@@ -355,21 +452,30 @@ export class EntityRenderer {
       const isRemoteStealthed = isStealthed && ent.id !== this.localPlayerId;
       rec.root.visible = !isRemoteStealthed && !(ent.id === this.localPlayerId && this.isFirstPerson);
       if (isRemoteStealthed) {
-        rec.labelEl.innerHTML = '';
+        if (rec._labelSig !== '__hidden__') {
+          rec._labelSig = '__hidden__';
+          rec.labelEl.innerHTML = '';
+        }
         return;
       }
       const pct = Math.max(0, Math.min(100, Math.round((ent.hp / Math.max(1, ent.maxHp)) * 100)));
+      const sig = `p|${ent.name}|${ent.ip}|${pct}|${ent.pvpFlagged ? 1 : 0}|${ent.guildTag || ''}|${isStealthed ? 1 : 0}`;
+      if (sig === rec._labelSig) return;
+      rec._labelSig = sig;
       const flagBadge = ent.pvpFlagged ? '<span class="np-tag hostile">PVP</span>' : '';
       const guildBadge = ent.guildTag
         ? `<span class="np-tag guild">[${this._escape(ent.guildTag)}]</span>`
         : '';
-      const stealthBadge = isStealthed ? '<span class="np-tag">STEALTH</span>' : '';
+      const stealthBadge = isStealthed ? '<span class="np-tag stealth">STEALTH</span>' : '';
       rec.labelEl.innerHTML = `
         <div class="np-title">${flagBadge}${guildBadge}${stealthBadge}${this._escape(ent.name)} <span class="np-ip">${ent.ip} IP</span></div>
         <div class="np-bar"><span style="width:${pct}%"></span></div>
       `;
     } else if (ent.kind === 'mob') {
       const pct = Math.max(0, Math.min(100, Math.round((ent.hp / Math.max(1, ent.maxHp)) * 100)));
+      const sig = `m|${ent.name}|${ent.level}|${ent.isBoss ? 1 : 0}|${ent.difficulty || ''}|${pct}`;
+      if (sig === rec._labelSig) return;
+      rec._labelSig = sig;
       const bossTag = ent.isBoss
         ? `<span class="np-tag boss">RAID BOSS • ${(ent.difficulty || 'normal').toUpperCase()}</span>`
         : `<span class="np-lvl">Lv.${ent.level || 1}</span>`;
@@ -378,17 +484,26 @@ export class EntityRenderer {
         <div class="np-bar mob"><span style="width:${pct}%"></span></div>
       `;
     } else if (ent.kind === 'npc') {
+      const sig = `n|${ent.name}|${ent.title || ent.role}`;
+      if (sig === rec._labelSig) return;
+      rec._labelSig = sig;
       rec.labelEl.innerHTML = `
         <div class="np-role">${this._escape(ent.title || ent.role)}</div>
         <div class="np-title npc">${this._escape(ent.name)}</div>
       `;
     } else if (ent.kind === 'lootbag') {
+      const sig = `b|${ent.name}|${ent.silver || 0}|${ent.itemCount || 0}`;
+      if (sig === rec._labelSig) return;
+      rec._labelSig = sig;
       const meta = `${ent.silver || 0} Ag • ${ent.itemCount || 0} items`;
       rec.labelEl.innerHTML = `
         <div class="np-role">${this._escape(meta)}</div>
         <div class="np-title npc">${this._escape(ent.name || 'Loot Bag')}</div>
       `;
     } else if (ent.kind === 'node') {
+      const sig = `r|${ent.name}|${ent.charges || 0}|${ent.maxCharges || 0}`;
+      if (sig === rec._labelSig) return;
+      rec._labelSig = sig;
       if ((ent.charges || 0) <= 0) {
         rec.labelEl.innerHTML = `<div class="np-role depleted">Regrowing...</div>`;
       } else {
@@ -587,7 +702,7 @@ export class EntityRenderer {
 
   getLocalPlayerPosition() {
     if (this._predictedPos.initialized) {
-      return { x: this._predictedPos.x, z: this._predictedPos.z };
+      return { x: this._renderPos.x, z: this._renderPos.z };
     }
     const localRec = this.actors.get(this.localPlayerId);
     return localRec
@@ -602,26 +717,26 @@ export class EntityRenderer {
 
     for (const rec of this.actors.values()) {
       const isLocal = rec.id === this.localPlayerId;
-      const tx = isLocal && this._predictedPos.initialized ? this._predictedPos.x : rec.targetX;
-      const tz = isLocal && this._predictedPos.initialized ? this._predictedPos.z : rec.targetZ;
-      const tyaw = isLocal && this._predictedPos.initialized ? this._predictedPos.yaw : rec.targetYaw;
-
       const prevX = rec.root.position.x;
       const prevZ = rec.root.position.z;
 
-      if (rec.kind === 'projectile') {
-        rec.root.position.x += (tx - rec.root.position.x) * Math.min(1, posLerp * 1.8);
-        rec.root.position.z += (tz - rec.root.position.z) * Math.min(1, posLerp * 1.8);
+      if (isLocal && this._predictedPos.initialized) {
+        // Direct phase-locked placement onto sub-tick interpolated _renderPos (no competing double-lerp!)
+        rec.root.position.x = this._renderPos.x;
+        rec.root.position.z = this._renderPos.z;
+        rec.root.rotation.y = this._renderPos.yaw;
+      } else if (rec.kind === 'projectile') {
+        rec.root.position.x += (rec.targetX - rec.root.position.x) * Math.min(1, posLerp * 1.8);
+        rec.root.position.z += (rec.targetZ - rec.root.position.z) * Math.min(1, posLerp * 1.8);
         rec.root.rotation.y += dt * 9;
       } else {
-        rec.root.position.x += (tx - rec.root.position.x) * (isLocal ? 0.55 : posLerp);
-        rec.root.position.z += (tz - rec.root.position.z) * (isLocal ? 0.55 : posLerp);
-        rec.root.rotation.y += shortestAngleDiff(rec.root.rotation.y, tyaw) * rotLerp;
+        rec.root.position.x += (rec.targetX - rec.root.position.x) * posLerp;
+        rec.root.position.z += (rec.targetZ - rec.root.position.z) * posLerp;
+        rec.root.rotation.y += shortestAngleDiff(rec.root.rotation.y, rec.targetYaw) * rotLerp;
       }
 
       const velocity = Math.hypot(rec.root.position.x - prevX, rec.root.position.z - prevZ) / Math.max(0.001, dt);
       this._animateActor(rec, dt, velocity);
-      this._projectLabel(rec);
     }
 
     // Selection ring tracking
@@ -650,13 +765,33 @@ export class EntityRenderer {
         item.group.position.lerpVectors(item.from, item.to, t);
       } else if (item.kind === 'float_text') {
         item.y += dt * 1.35;
-        this._projectWorldPointToDom(item.x, item.y, item.z, item.el, 1 - t * t);
+        item.opacity = 1 - t * t;
       }
 
       if (t >= 1) {
         if (item.group) this.vfxRoot.remove(item.group);
         if (item.el) item.el.remove();
         this._vfxItems.splice(i, 1);
+      }
+    }
+  }
+
+  /**
+   * Project all 3D nameplates & floating combat text AFTER CameraController updates the camera
+   * so DOM overlays stay locked to the exact same frame as the WebGL meshes with zero wobble.
+   */
+  projectLabels() {
+    this.camera.updateMatrixWorld();
+    const camX = this.camera.position.x;
+    const camZ = this.camera.position.z;
+
+    for (const rec of this.actors.values()) {
+      this._projectLabel(rec, camX, camZ);
+    }
+    for (let i = 0; i < this._vfxItems.length; i++) {
+      const item = this._vfxItems[i];
+      if (item.kind === 'float_text' && item.el) {
+        this._projectWorldPointToDom(item.x, item.y, item.z, item.el, item.opacity ?? 1, item);
       }
     }
   }
@@ -678,7 +813,10 @@ export class EntityRenderer {
     }
 
     const anim = rec.data?.anim || 'idle';
-    const isMoving = velocity > 0.3 || anim === 'run';
+    const isMoving =
+      rec.id === this.localPlayerId
+        ? velocity > 0.25 || this._wasMovingVisual
+        : velocity > 0.3 || anim === 'run';
 
     // Quadruped mob animation (Meadow Boar)
     if (rec.mobParts?.kind === 'quadruped') {
@@ -761,10 +899,22 @@ export class EntityRenderer {
     }
   }
 
-  _projectLabel(rec) {
+  _projectLabel(rec, camX, camZ) {
     if (!rec.labelEl) return;
-    if (rec.id === this.localPlayerId && this.isFirstPerson) {
-      rec.labelEl.style.display = 'none';
+    if ((rec.id === this.localPlayerId && this.isFirstPerson) || !rec.root.visible) {
+      if (rec._labelVisible !== false) {
+        rec.labelEl.style.display = 'none';
+        rec._labelVisible = false;
+      }
+      return;
+    }
+    const dx = rec.root.position.x - camX;
+    const dz = rec.root.position.z - camZ;
+    if (dx * dx + dz * dz > 58 * 58) {
+      if (rec._labelVisible !== false) {
+        rec.labelEl.style.display = 'none';
+        rec._labelVisible = false;
+      }
       return;
     }
     const heightOffset =
@@ -782,22 +932,36 @@ export class EntityRenderer {
       heightOffset,
       rec.root.position.z,
       rec.labelEl,
-      1
+      1,
+      rec
     );
   }
 
-  _projectWorldPointToDom(wx, wy, wz, el, opacity = 1) {
-    const v = new THREE.Vector3(wx, wy, wz);
+  _projectWorldPointToDom(wx, wy, wz, el, opacity = 1, cache = null) {
+    const v = this._projVec;
+    v.set(wx, wy, wz);
     v.project(this.camera);
-    if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.15 || Math.abs(v.y) > 1.15) {
-      el.style.display = 'none';
+    if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.12 || Math.abs(v.y) > 1.12) {
+      if (!cache || cache._labelVisible !== false) {
+        el.style.display = 'none';
+        if (cache) cache._labelVisible = false;
+      }
       return;
     }
-    const x = (v.x * 0.5 + 0.5) * window.innerWidth;
-    const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
-    el.style.display = '';
-    el.style.opacity = String(opacity.toFixed(2));
-    el.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    const x = Math.round((v.x * 0.5 + 0.5) * this._viewW * 2) * 0.5;
+    const y = Math.round((-v.y * 0.5 + 0.5) * this._viewH * 2) * 0.5;
+    if (!cache || cache._labelVisible !== true) {
+      el.style.display = '';
+      if (cache) cache._labelVisible = true;
+    }
+    const transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -100%)`;
+    if (!cache || cache._lastTransform !== transform) {
+      el.style.transform = transform;
+      if (cache) cache._lastTransform = transform;
+    }
+    if (opacity < 0.995) {
+      el.style.opacity = opacity.toFixed(2);
+    }
   }
 
   _escape(str) {

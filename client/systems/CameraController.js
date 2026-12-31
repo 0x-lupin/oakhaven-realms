@@ -17,9 +17,11 @@ export class CameraController {
     this.isFirstPerson = false;
 
     this._focusPos = new THREE.Vector3(0, 1.35, 0);
+    this._targetVec = new THREE.Vector3();
     this._desiredCamPos = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
     this._shakeTrauma = 0;
+    this._initialized = false;
   }
 
   addShake(amount = 0.22) {
@@ -56,7 +58,7 @@ export class CameraController {
   }
 
   update(dt, targetWorldPos, isMounted = false) {
-    const smooth = 1 - Math.exp(-14 * dt);
+    const smooth = 1 - Math.exp(-16 * dt);
     this.distance += (this.targetDistance - this.distance) * smooth;
 
     const wasFp = this.isFirstPerson;
@@ -69,10 +71,15 @@ export class CameraController {
     const fpBlend = 1 - Math.min(1, Math.max(0, this.distance / this.firstPersonThreshold));
     const anchorY = shoulderHeight + (eyeHeight - shoulderHeight) * fpBlend;
 
-    this._focusPos.lerp(
-      new THREE.Vector3(targetWorldPos.x, anchorY, targetWorldPos.z),
-      Math.min(1, smooth * 1.4)
-    );
+    this._targetVec.set(targetWorldPos.x, anchorY, targetWorldPos.z);
+    if (!this._initialized || this.isFirstPerson || this._focusPos.distanceToSquared(this._targetVec) > 25) {
+      this._focusPos.copy(this._targetVec);
+      this._initialized = true;
+    } else {
+      // Phase-locked tight follow eliminates character-vs-camera stutter while keeping smooth vertical mount transitions
+      const followAlpha = 1 - Math.exp(-26 * dt);
+      this._focusPos.lerp(this._targetVec, followAlpha);
+    }
 
     let shakeX = 0;
     let shakeY = 0;
